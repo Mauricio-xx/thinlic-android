@@ -65,7 +65,8 @@ fun ResolutionPanel(desktop: DesktopController, modifier: Modifier = Modifier) {
                 }
             }
             Text(
-                "Larger scale: bigger text, less room on the desktop.",
+                "Larger scale: bigger text, less room on the desktop. Applies on the inner screen; " +
+                    "the cover screen keeps the same desktop and lets you zoom.",
                 style = MaterialTheme.typography.bodySmall,
             )
         }

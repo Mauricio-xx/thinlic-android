@@ -26,6 +26,7 @@ import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.unit.IntSize
@@ -129,11 +130,13 @@ fun DesktopCanvas(desktop: DesktopController, scrollMode: Boolean, modifier: Mod
 
     // After a fold or unfold the same desktop point stays centred; only a
     // zoom that no longer makes sense (smaller than fitting) is dropped.
-    LaunchedEffect(viewSize) {
+    // Large regardless of rotation: the inner screen, not the cover one.
+    val largeScreen = LocalConfiguration.current.smallestScreenWidthDp >= 600
+    LaunchedEffect(viewSize, largeScreen) {
         if (viewSize != IntSize.Zero) {
             desktop.setViewport(currentGeometry.viewport())
-            // And the remote desktop follows the new shape, when fitting is on.
-            desktop.onViewSize(viewSize.width, viewSize.height)
+            // On the inner screen the remote desktop follows the new shape.
+            desktop.onViewSize(viewSize.width, viewSize.height, largeScreen)
         }
     }
 

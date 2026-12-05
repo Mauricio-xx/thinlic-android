@@ -305,10 +305,17 @@ class DesktopController(
 
     // MARK: - Remote resolution
 
-    /** The canvas changed size: unfolding, folding, rotating, split screen. */
-    fun onViewSize(width: Int, height: Int) {
+    /**
+     * The canvas changed size: unfolding, folding, rotating, split screen.
+     *
+     * Only a large screen (the Fold's inner one) resizes the remote desktop.
+     * On the cover screen it keeps its size and the user zooms and pans:
+     * a narrow portrait desktop would make the remote window manager reflow
+     * every window on each fold, and cut off the ones it cannot shrink.
+     */
+    fun onViewSize(width: Int, height: Int, largeScreen: Boolean) {
         if (width <= 0 || height <= 0) return
-        viewSize = width to height
+        viewSize = if (largeScreen) width to height else null
         lastRequested = null
         requestFitSoon()
     }
