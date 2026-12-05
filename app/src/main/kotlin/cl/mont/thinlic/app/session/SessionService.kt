@@ -37,7 +37,7 @@ class SessionService : Service() {
     private fun notification(title: String): Notification {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Sesión conectada", NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(CHANNEL, "Connected session", NotificationManager.IMPORTANCE_LOW),
         )
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -49,11 +49,11 @@ class SessionService : Service() {
         )
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_upload_done)
-            .setContentTitle("Conectado a $title")
-            .setContentText("El escritorio remoto sigue abierto.")
+            .setContentTitle("Connected to $title")
+            .setContentText("The remote desktop is still open.")
             .setContentIntent(open)
             .setOngoing(true)
-            .addAction(Notification.Action.Builder(null, "Desconectar", disconnect).build())
+            .addAction(Notification.Action.Builder(null, "Disconnect", disconnect).build())
             .build()
     }
 

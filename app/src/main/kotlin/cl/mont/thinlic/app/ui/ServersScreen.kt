@@ -128,19 +128,19 @@ private fun ServerList(
 ) {
     Scaffold(
         modifier = modifier,
-        topBar = { TopAppBar(title = { Text("Servidores") }) },
+        topBar = { TopAppBar(title = { Text("Servers") }) },
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = onAdd,
                 icon = { Icon(Icons.Default.Add, null) },
-                text = { Text("Añadir") },
+                text = { Text("Add") },
             )
         },
     ) { padding ->
         if (profiles.isEmpty()) {
             Box(Modifier.padding(padding).fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                 Text(
-                    "Añade tu servidor ThinLinc para empezar.",
+                    "Add your ThinLinc server to get started.",
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.bodyLarge,
                 )
@@ -155,7 +155,7 @@ private fun ServerList(
                     leadingContent = { Icon(Icons.Default.Computer, null) },
                     trailingContent = {
                         androidx.compose.material3.FilledTonalButton(onClick = { onConnect(profile) }) {
-                            Text("Conectar")
+                            Text("Connect")
                         }
                     },
                     colors = if (profile.id == selectedId) {
@@ -175,13 +175,13 @@ private fun ServerList(
 private fun EmptyDetail(modifier: Modifier) {
     Column(modifier.padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(Icons.Default.Computer, null, Modifier.padding(bottom = 16.dp))
-        Text("Elige un servidor para ver o editar sus datos.", style = MaterialTheme.typography.bodyLarge)
+        Text("Pick a server to see or edit its details.", style = MaterialTheme.typography.bodyLarge)
     }
 }
 
 @Composable
 internal fun BackButton(onBack: (() -> Unit)?) {
     if (onBack != null) {
-        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver") }
+        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
     }
 }

@@ -7,13 +7,13 @@ package cl.mont.thinlic.transport.quality
  */
 enum class ColorDepth(val bitsPerPixel: Int, val label: String) {
     /** 8 bits per channel. */
-    Full(32, "Millones (24 bits)"),
+    Full(32, "Millions (24-bit)"),
 
     /** RGB565: half the bytes, slight banding on gradients. */
-    High(16, "Miles (16 bits)"),
+    High(16, "Thousands (16-bit)"),
 
     /** BGR233: a quarter of the bytes, visibly posterised but readable. */
-    Low(8, "256 colores (8 bits)"),
+    Low(8, "256 colours (8-bit)"),
 }
 
 /**
@@ -55,13 +55,13 @@ enum class QualityPreset(val label: String, val settings: QualitySettings) {
     Lan("LAN", QualitySettings(ColorDepth.Full, jpegQuality = null, compressionLevel = 1, maxFps = null)),
 
     /** Home broadband: the official client's defaults (JPEG 8, compression 2). */
-    Good("Buena", QualitySettings(ColorDepth.Full, jpegQuality = 8, compressionLevel = 2, maxFps = null)),
+    Good("Good", QualitySettings(ColorDepth.Full, jpegQuality = 8, compressionLevel = 2, maxFps = null)),
 
     /** 4G/5G: fewer colours, more JPEG, capped frame rate. */
-    Mobile("Móvil", QualitySettings(ColorDepth.High, jpegQuality = 6, compressionLevel = 6, maxFps = 30)),
+    Mobile("Mobile", QualitySettings(ColorDepth.High, jpegQuality = 6, compressionLevel = 6, maxFps = 30)),
 
     /** Weak signal, tethering, a train: legible above all. */
-    Poor("Mala", QualitySettings(ColorDepth.Low, jpegQuality = 3, compressionLevel = 9, maxFps = 10)),
+    Poor("Poor", QualitySettings(ColorDepth.Low, jpegQuality = 3, compressionLevel = 9, maxFps = 10)),
     ;
 
     companion object {

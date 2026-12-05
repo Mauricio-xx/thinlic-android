@@ -69,7 +69,7 @@ fun ServerEditor(
         modifier = modifier,
         topBar = {
             TopAppBar(
-                title = { Text(if (isNew) "Nuevo servidor" else initial.title) },
+                title = { Text(if (isNew) "New server" else initial.title) },
                 navigationIcon = { BackButton(onBack) },
             )
         },
@@ -80,39 +80,39 @@ fun ServerEditor(
                 .widthIn(max = 560.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            OutlinedTextField(name, { name = it }, label = { Text("Nombre (opcional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(name, { name = it }, label = { Text("Name (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
-                    host, { host = it }, label = { Text("Servidor") }, singleLine = true,
+                    host, { host = it }, label = { Text("Server") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     modifier = Modifier.weight(1f),
                 )
                 OutlinedTextField(
-                    port, { port = it.filter(Char::isDigit).take(5) }, label = { Text("Puerto") }, singleLine = true,
+                    port, { port = it.filter(Char::isDigit).take(5) }, label = { Text("Port") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.widthIn(max = 110.dp),
                 )
             }
-            OutlinedTextField(username, { username = it }, label = { Text("Usuario") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(username, { username = it }, label = { Text("Username") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(
                 password, { password = it },
-                label = { Text(if (savedPassword) "Contraseña (guardada; escribe para cambiarla)" else "Contraseña") },
+                label = { Text(if (savedPassword) "Password (saved; type to change it)" else "Password") },
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 modifier = Modifier.fillMaxWidth(),
             )
             Text(
-                "Se guarda cifrada con una clave del Keystore de Android y nunca sale de este teléfono.",
+                "Stored encrypted with an Android Keystore key. It never leaves this phone.",
                 style = MaterialTheme.typography.bodySmall,
             )
             OutlinedTextField(
                 hostKey, { hostKey = it },
-                label = { Text("Clave de host SSH (opcional)") },
+                label = { Text("SSH host key (optional)") },
                 supportingText = {
                     Text(
-                        draft.hostKeyFingerprint?.let { "Huella: $it" }
-                            ?: "Si la dejas vacía, al conectar verás la huella del servidor para confirmarla.",
+                        draft.hostKeyFingerprint?.let { "Fingerprint: $it" }
+                            ?: "Leave empty to see and confirm the server's fingerprint when you connect.",
                     )
                 },
                 textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
@@ -126,11 +126,11 @@ fun ServerEditor(
                 Button(
                     onClick = { onSave(draft, password.takeIf { it.isNotEmpty() }); password = "" },
                     enabled = problems.isEmpty() && dirty,
-                ) { Text("Guardar") }
+                ) { Text("Save") }
                 if (!isNew) {
-                    OutlinedButton(onClick = { onConnect(initial) }, enabled = !dirty) { Text("Conectar") }
+                    OutlinedButton(onClick = { onConnect(initial) }, enabled = !dirty) { Text("Connect") }
                     TextButton(onClick = { confirmDelete = true }) {
-                        Text("Eliminar", color = MaterialTheme.colorScheme.error)
+                        Text("Delete", color = MaterialTheme.colorScheme.error)
                     }
                 }
             }
@@ -140,10 +140,10 @@ fun ServerEditor(
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("¿Eliminar ${initial.title}?") },
-            text = { Text("También se borra la contraseña guardada.") },
-            confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete(initial) }) { Text("Eliminar") } },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancelar") } },
+            title = { Text("Delete ${initial.title}?") },
+            text = { Text("Its saved password is deleted too.") },
+            confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete(initial) }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
     }
 }

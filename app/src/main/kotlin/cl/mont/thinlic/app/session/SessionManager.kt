@@ -58,10 +58,10 @@ sealed interface ConnectionState {
     data class Failed(val profile: ServerProfile, val message: String) : ConnectionState
 
     enum class Step(val label: String) {
-        Ssh("Conectando por SSH…"),
-        Sessions("Buscando sesiones…"),
-        Reconnecting("Abriendo la sesión…"),
-        Desktop("Conectando al escritorio…"),
+        Ssh("Connecting over SSH…"),
+        Sessions("Looking for sessions…"),
+        Reconnecting("Opening the session…"),
+        Desktop("Connecting to the desktop…"),
     }
 }
 
@@ -114,7 +114,7 @@ class SessionManager(
                     disconnected.size == 1 && found.size == 1 -> open(profile, disconnected.single())
                     found.isEmpty() -> fail(
                         profile,
-                        "No hay ninguna sesión que retomar. Crear una sesión nueva todavía no está implementado.",
+                        "There is no session to resume. Starting a new session is not implemented yet.",
                     )
                     else -> _state.value = ConnectionState.ChooseSession(profile, found)
                 }
@@ -219,19 +219,19 @@ class SessionManager(
 
     companion object {
         fun describe(e: Throwable): String = when (e) {
-            is SshTunnelException.AuthenticationFailed -> "El servidor rechazó el usuario o la contraseña."
-            is SshTunnelException.TimedOut -> e.message ?: "Sin respuesta del servidor."
-            is SshTunnelException -> e.message ?: "Falló la conexión SSH."
-            is ThinLincLoginException -> e.message ?: "El servidor no respondió como un servidor ThinLinc."
-            is VsmException -> "El gestor de sesiones de ThinLinc falló: ${e.message}"
-            is VsmSessionException -> e.message ?: "El servidor rechazó la sesión."
-            is RFBHandshakeException -> e.message ?: "El servidor VNC rechazó la conexión."
+            is SshTunnelException.AuthenticationFailed -> "The server refused the username or password."
+            is SshTunnelException.TimedOut -> e.message ?: "No answer from the server."
+            is SshTunnelException -> e.message ?: "The SSH connection failed."
+            is ThinLincLoginException -> e.message ?: "The server did not answer like a ThinLinc server."
+            is VsmException -> "The ThinLinc session manager failed: ${e.message}"
+            is VsmSessionException -> e.message ?: "The server refused the session."
+            is RFBHandshakeException -> e.message ?: "The VNC server refused the connection."
             is DesktopController.Ended -> e.reason
             is ByteStreamException.Closed ->
-                "La sesión se cerró. Puede que se haya abierto en otro dispositivo, que la toma."
-            is java.net.UnknownHostException -> "No se encontró el servidor ${e.message}."
-            is java.net.ConnectException -> "No se pudo conectar al servidor: ${e.message}"
-            else -> "La conexión falló: ${e.message ?: e::class.simpleName}"
+                "The session closed. It may have been opened on another device, which takes it over."
+            is java.net.UnknownHostException -> "Server not found: ${e.message}."
+            is java.net.ConnectException -> "Could not reach the server: ${e.message}"
+            else -> "The connection failed: ${e.message ?: e::class.simpleName}"
         }
     }
 }

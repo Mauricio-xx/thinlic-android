@@ -45,19 +45,19 @@ fun PasswordDialog(profile: ServerProfile, onConnect: (String, Boolean) -> Unit,
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(profile.subtitle, style = MaterialTheme.typography.bodyMedium)
                 OutlinedTextField(
-                    password, { password = it }, label = { Text("Contraseña") }, singleLine = true,
+                    password, { password = it }, label = { Text("Password") }, singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
                     keyboardActions = KeyboardActions(onGo = { if (password.isNotEmpty()) onConnect(password, save) }),
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(save, { save = it })
-                    Text("Guardar en este teléfono")
+                    Text("Save on this phone")
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onConnect(password, save) }, enabled = password.isNotEmpty()) { Text("Conectar") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+        confirmButton = { TextButton(onClick = { onConnect(password, save) }, enabled = password.isNotEmpty()) { Text("Connect") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 
@@ -76,15 +76,15 @@ fun ConnectionDialogs(state: ConnectionState, sessions: SessionManager) {
                 }
             },
             confirmButton = {},
-            dismissButton = { TextButton(onClick = sessions::disconnect) { Text("Cancelar") } },
+            dismissButton = { TextButton(onClick = sessions::disconnect) { Text("Cancel") } },
         )
 
         is ConnectionState.ConfirmHostKey -> AlertDialog(
             onDismissRequest = sessions::dismiss,
-            title = { Text("¿Confías en este servidor?") },
+            title = { Text("Trust this server?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Es la primera vez que te conectas a ${state.profile.host}. Compara esta huella con la que te dé el administrador del servidor:")
+                    Text("This is your first connection to ${state.profile.host}. Compare this fingerprint with the one your server administrator gives you:")
                     SelectionContainer {
                         Text(
                             state.presented.fingerprint,
@@ -94,45 +94,45 @@ fun ConnectionDialogs(state: ConnectionState, sessions: SessionManager) {
                     }
                     Text(state.presented.keyType, style = MaterialTheme.typography.bodySmall)
                     Text(
-                        "En el servidor: ssh-keygen -lf /etc/ssh/ssh_host_${state.presented.keyType.removePrefix("ssh-")}_key.pub",
+                        "On the server: ssh-keygen -lf /etc/ssh/ssh_host_${state.presented.keyType.removePrefix("ssh-")}_key.pub",
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = FontFamily.Monospace,
                     )
                 }
             },
-            confirmButton = { TextButton(onClick = sessions::trustPresentedKey) { Text("Confiar y conectar") } },
-            dismissButton = { TextButton(onClick = sessions::dismiss) { Text("Cancelar") } },
+            confirmButton = { TextButton(onClick = sessions::trustPresentedKey) { Text("Trust and connect") } },
+            dismissButton = { TextButton(onClick = sessions::dismiss) { Text("Cancel") } },
         )
 
         is ConnectionState.HostKeyChanged -> AlertDialog(
             onDismissRequest = sessions::dismiss,
-            title = { Text("La clave del servidor cambió") },
+            title = { Text("The server's key changed") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "El servidor presentó una clave distinta de la guardada. Puede que lo hayan reinstalado, " +
-                            "o que alguien esté interceptando la conexión. No se conectó.",
+                        "The server presented a different key from the saved one. It may have been reinstalled, " +
+                            "or someone may be intercepting the connection. Not connected.",
                     )
-                    Text("Guardada: ${state.storedFingerprint}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                    Text("Saved: ${state.storedFingerprint}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                     state.presented?.let {
-                        Text("Presentada: ${it.fingerprint}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                        Text("Presented: ${it.fingerprint}", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                     }
                     Text(
-                        "Si el administrador confirma el cambio, borra la clave en los datos del servidor y vuelve a conectar.",
+                        "If the administrator confirms the change, clear the key in the server's details and connect again.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
             },
-            confirmButton = { TextButton(onClick = sessions::dismiss) { Text("Entendido") } },
+            confirmButton = { TextButton(onClick = sessions::dismiss) { Text("OK") } },
         )
 
         is ConnectionState.ChooseSession -> SessionPicker(state.sessions, sessions::choose, sessions::dismiss)
 
         is ConnectionState.Failed -> AlertDialog(
             onDismissRequest = sessions::dismiss,
-            title = { Text("No se pudo conectar") },
+            title = { Text("Could not connect") },
             text = { Text(state.message) },
-            confirmButton = { TextButton(onClick = sessions::dismiss) { Text("Aceptar") } },
+            confirmButton = { TextButton(onClick = sessions::dismiss) { Text("OK") } },
         )
 
         ConnectionState.Idle, is ConnectionState.Connected -> Unit
@@ -148,19 +148,19 @@ private fun SessionPicker(list: List<VsmSession>, onChoose: (VsmSession) -> Unit
     var confirming by rememberSaveable { mutableStateOf<Int?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Elige una sesión") },
+        title = { Text("Choose a session") },
         text = {
             Column {
                 list.forEachIndexed { index, s ->
                     ListItem(
-                        headlineContent = { Text("Pantalla :${s.display}" + (s.width?.let { " · ${it}x${s.height}" } ?: "")) },
+                        headlineContent = { Text("Display :${s.display}" + (s.width?.let { " · ${it}x${s.height}" } ?: "")) },
                         supportingContent = {
-                            Text(if (s.isConnectedElsewhere) "En uso en otro dispositivo" else "Esperando que la retomes")
+                            Text(if (s.isConnectedElsewhere) "In use on another device" else "Waiting to be resumed")
                         },
                         modifier = Modifier.padding(0.dp),
                         trailingContent = {
                             TextButton(onClick = { if (s.isConnectedElsewhere) confirming = index else onChoose(s) }) {
-                                Text("Abrir")
+                                Text("Open")
                             }
                         },
                     )
@@ -168,15 +168,15 @@ private fun SessionPicker(list: List<VsmSession>, onChoose: (VsmSession) -> Unit
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
     confirming?.let { index ->
         AlertDialog(
             onDismissRequest = { confirming = null },
-            title = { Text("¿Tomar la sesión?") },
-            text = { Text("Solo un dispositivo puede mostrar una sesión ThinLinc. Abrirla aquí desconecta el otro.") },
-            confirmButton = { TextButton(onClick = { confirming = null; onChoose(list[index]) }) { Text("Tomar la sesión") } },
-            dismissButton = { TextButton(onClick = { confirming = null }) { Text("Cancelar") } },
+            title = { Text("Take over the session?") },
+            text = { Text("Only one device can show a ThinLinc session. Opening it here disconnects the other one.") },
+            confirmButton = { TextButton(onClick = { confirming = null; onChoose(list[index]) }) { Text("Take over") } },
+            dismissButton = { TextButton(onClick = { confirming = null }) { Text("Cancel") } },
         )
     }
 }
