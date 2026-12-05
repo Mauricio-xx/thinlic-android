@@ -190,4 +190,12 @@ class TouchGesturesTest {
     fun `every new touch tells the caller where it landed`() {
         assertEquals(listOf(Gesture.Touch(Point(200f, 200f))), g.onPointers(listOf(Point(200f, 200f)), 0))
     }
+
+    @Test
+    fun `a pinch that drifts sideways still zooms`() {
+        at(0, 100f to 500f, 300f to 500f)
+        at(10, 90f to 530f, 330f to 530f) // spread 40, centroid moved 30
+        up(20)
+        assertTrue(out.first() is Gesture.Zoom)
+    }
 }

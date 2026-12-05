@@ -122,14 +122,17 @@ class ViewGeometry(
 
     fun panned(dx: Float, dy: Float) = Viewport(scaleOrNull(), centerX - dx / scale, centerY - dy / scale)
 
-    /** Zooms around a screen point, keeping the desktop point under it in place. */
+    /**
+     * Zooms and pans in one step, as two fingers do: the desktop point under
+     * [focus] ends up under [focus] + [pan], at the new scale.
+     */
     fun zoomed(factor: Float, focus: Offset, pan: Offset): Viewport {
         val anchor = toDesktop(focus)
         val newScale = (scale * factor).coerceIn(minScale, maxScale)
         return Viewport(
             nullIfFit(newScale),
-            anchor.x - (focus.x + pan.x - view.width / 2f) / newScale + pan.x / newScale,
-            anchor.y - (focus.y + pan.y - midY) / newScale + pan.y / newScale,
+            anchor.x - (focus.x + pan.x - view.width / 2f) / newScale,
+            anchor.y - (focus.y + pan.y - midY) / newScale,
         )
     }
 

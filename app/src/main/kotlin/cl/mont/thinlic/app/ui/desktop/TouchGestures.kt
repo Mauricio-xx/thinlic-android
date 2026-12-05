@@ -198,13 +198,13 @@ class TouchGestures(
                 }
                 // One finger lifted first: still a tap if the other follows.
                 p.size < 2 -> Unit
-                // Decide once: fingers spreading is a zoom, moving together a scroll.
-                abs(span(p) - s.span) > touchSlop * 2 -> {
-                    state = Zoom(s.span, s.centroid)
-                    step(p, time, out)
-                }
-                centroid(p).distanceTo(s.centroid) > touchSlop -> {
-                    state = TwoScroll(s.centroid)
+                // Decide once, after enough travel: fingers spreading is a zoom
+                // (which also pans), fingers moving together a scroll. A pinch
+                // that drifts is still a pinch.
+                maxOf(abs(span(p) - s.span), centroid(p).distanceTo(s.centroid)) > touchSlop * 2 -> {
+                    val spread = abs(span(p) - s.span)
+                    state = if (spread >= centroid(p).distanceTo(s.centroid) / 2) Zoom(s.span, s.centroid)
+                    else TwoScroll(s.centroid)
                     step(p, time, out)
                 }
             }
