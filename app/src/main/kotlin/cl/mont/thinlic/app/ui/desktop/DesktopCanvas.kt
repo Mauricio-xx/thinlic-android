@@ -3,6 +3,7 @@ package cl.mont.thinlic.app.ui.desktop
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
+import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -27,16 +28,14 @@ import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import cl.mont.thinlic.app.session.DesktopController
 import cl.mont.thinlic.app.session.Viewport
 import cl.mont.thinlic.protocol.rfb.PointerButtons
 import kotlin.math.abs
-import kotlin.math.hypot
 
 /**
  * Maps between screen pixels and desktop pixels for one view size.
@@ -99,34 +98,39 @@ class ViewGeometry(val view: IntSize, val desktopW: Int, val desktopH: Int, view
 }
 
 /**
- * The remote desktop on screen.
- *
- * Touch gestures are split by finger count so they do not fight:
- *
- * | Gesture | Means |
- * |---|---|
- * | one finger drag | pan the view (scroll mode: wheel) |
- * | pinch | zoom |
- * | tap | left click |
- * | two-finger tap | right click |
- * | long press, then drag | left-button drag (select, move windows) |
- * | two-finger drag | scroll wheel |
- *
- * A mouse (Bluetooth, DeX) bypasses all that: it moves the remote pointer,
- * its buttons are the remote buttons and its wheel is the remote wheel.
+ * The remote desktop on screen. Touch goes through [TouchGestures] (AVNC's
+ * touchscreen style); a mouse (Bluetooth, DeX) bypasses it: it moves the
+ * remote pointer, its buttons are the remote buttons and its wheel is the
+ * remote wheel.
  */
 @Composable
-fun DesktopCanvas(desktop: DesktopController, scrollMode: Boolean, modifier: Modifier = Modifier) {
+fun DesktopCanvas(
+    desktop: DesktopController,
+    scrollMode: Boolean,
+    onKeyboard: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val frame by desktop.frame.collectAsState()
     val viewport by desktop.viewport.collectAsState()
     val size by desktop.desktopSize.collectAsState()
     var viewSize by remember { mutableStateOf(IntSize.Zero) }
     val haptics = LocalHapticFeedback.current
     val config = LocalViewConfiguration.current
+    val context = LocalContext.current
 
     val geometry = ViewGeometry(viewSize, size.first ?: 0, size.second ?: 0, viewport)
     val currentGeometry by rememberUpdatedState(geometry)
     val currentScrollMode by rememberUpdatedState(scrollMode)
+    val currentOnKeyboard by rememberUpdatedState(onKeyboard)
+    val gestures = remember {
+        TouchGestures(
+            touchSlop = config.touchSlop,
+            doubleTapSlop = android.view.ViewConfiguration.get(context).scaledDoubleTapSlop.toFloat(),
+            longPressMs = config.longPressTimeoutMillis,
+            doubleTapMs = config.doubleTapTimeoutMillis,
+            oneFingerScroll = { currentScrollMode },
+        )
+    }
 
     // After a fold or unfold the same desktop point stays centred; only a
     // zoom that no longer makes sense (smaller than fitting) is dropped.
@@ -149,14 +153,11 @@ fun DesktopCanvas(desktop: DesktopController, scrollMode: Boolean, modifier: Mod
             .onSizeChanged { viewSize = it }
             .pointerInput(Unit) { mouseInput(desktop) { currentGeometry } }
             .pointerInput(Unit) {
-                touchInput(
-                    desktop = desktop,
-                    geometry = { currentGeometry },
-                    scrollMode = { currentScrollMode },
-                    touchSlop = config.touchSlop,
-                    longPressMs = config.longPressTimeoutMillis,
-                    onLongPress = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
-                )
+                touchInput(gestures) { gesture ->
+                    perform(gesture, desktop, currentGeometry, currentOnKeyboard) {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    }
+                }
             },
     ) {
         frame // read so a new frame redraws
@@ -168,138 +169,54 @@ fun DesktopCanvas(desktop: DesktopController, scrollMode: Boolean, modifier: Mod
     }
 }
 
-private enum class TouchMode { Undecided, Pan, Drag, Scroll, TwoFinger, Zoom, TwoFingerScroll }
-
-/** Pixels of finger travel per wheel notch, about a mouse wheel's detent. */
-private const val NOTCH_PX = 48f
-
+/**
+ * Feeds touches to [gestures], waking for its timers. Event times and timer
+ * times are both uptime, the clock touch events carry.
+ */
 private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.touchInput(
-    desktop: DesktopController,
-    geometry: () -> ViewGeometry,
-    scrollMode: () -> Boolean,
-    touchSlop: Float,
-    longPressMs: Long,
-    onLongPress: () -> Unit,
-) = awaitEachGesture {
-    val down = awaitFirstDown(requireUnconsumed = false)
-    if (down.type == PointerType.Mouse) return@awaitEachGesture
-    val start = down.position
-    val startTime = down.uptimeMillis
-    var mode = TouchMode.Undecided
-    var maxFingers = 1
-    var last = start
-    var scrollAccumulator = 0f
-    var startSpan = 0f
-    var lastSpan = 0f
-    var startCentroid = Offset.Zero
-    var lastCentroid = Offset.Zero
-
+    gestures: TouchGestures,
+    perform: (Gesture) -> Unit,
+) = awaitPointerEventScope {
     while (true) {
-        // Same clock as the touch event: uptime, not wall time.
-        val remaining = longPressMs - (android.os.SystemClock.uptimeMillis() - startTime).coerceAtLeast(0)
-        val event = if (mode == TouchMode.Undecided && maxFingers == 1) {
-            withTimeoutOrNull(remaining.coerceAtLeast(1)) { awaitPointerEvent() }
+        val deadline = gestures.deadline
+        val event = if (deadline == null) awaitPointerEvent()
+        else withTimeoutOrNull((deadline - SystemClock.uptimeMillis()).coerceAtLeast(1)) { awaitPointerEvent() }
+
+        val result = if (event == null) {
+            gestures.onTimeout(SystemClock.uptimeMillis())
         } else {
-            awaitPointerEvent()
+            val touches = event.changes.filter { it.type != PointerType.Mouse }
+            if (touches.isEmpty()) continue
+            touches.forEach(PointerInputChange::consume)
+            val pressed = touches.filter { it.pressed }.map { Point(it.position.x, it.position.y) }
+            gestures.onPointers(pressed, touches.maxOf { it.uptimeMillis })
         }
-
-        // Held still past the long-press time: grab with the left button.
-        if (event == null) {
-            mode = TouchMode.Drag
-            onLongPress()
-            val d = geometry().toDesktop(last)
-            desktop.press(d.x, d.y, PointerButtons.LEFT)
-            continue
-        }
-
-        val pressed = event.changes.filter { it.pressed && it.type != PointerType.Mouse }
-        if (pressed.isEmpty()) {
-            val g = geometry()
-            when {
-                mode == TouchMode.Undecided && maxFingers == 1 -> {
-                    val d = g.toDesktop(start)
-                    desktop.click(d.x, d.y)
-                }
-                mode == TouchMode.TwoFinger -> {
-                    val d = g.toDesktop(startCentroid)
-                    desktop.click(d.x, d.y, PointerButtons.RIGHT)
-                }
-                mode == TouchMode.Drag -> {
-                    val d = g.toDesktop(last)
-                    desktop.release(d.x, d.y)
-                }
-            }
-            event.changes.forEach(PointerInputChange::consume)
-            return@awaitEachGesture
-        }
-
-        if (pressed.size >= 2) {
-            val a = pressed[0].position
-            val b = pressed[1].position
-            val centroid = Offset((a.x + b.x) / 2, (a.y + b.y) / 2)
-            val span = hypot(a.x - b.x, a.y - b.y)
-            if (maxFingers < 2 && mode != TouchMode.Drag) {
-                maxFingers = 2
-                mode = TouchMode.TwoFinger
-                startSpan = span; lastSpan = span
-                startCentroid = centroid; lastCentroid = centroid
-            }
-            when (mode) {
-                TouchMode.TwoFinger -> {
-                    // Decide once: fingers spreading is a zoom, moving together a scroll.
-                    if (abs(span - startSpan) > touchSlop * 2) mode = TouchMode.Zoom
-                    else if ((centroid - startCentroid).getDistance() > touchSlop) mode = TouchMode.TwoFingerScroll
-                }
-                TouchMode.Zoom -> {
-                    if (lastSpan > 0f) {
-                        desktop.setViewport(geometry().zoomed(span / lastSpan, lastCentroid, centroid - lastCentroid))
-                    }
-                }
-                TouchMode.TwoFingerScroll -> {
-                    scrollAccumulator += centroid.y - lastCentroid.y
-                    scrollAccumulator = emitNotches(scrollAccumulator, desktop, geometry().toDesktop(centroid))
-                }
-                else -> Unit
-            }
-            lastSpan = span
-            lastCentroid = centroid
-            event.changes.forEach(PointerInputChange::consume)
-            continue
-        }
-
-        val p = pressed[0].position
-        when (mode) {
-            TouchMode.Undecided -> if ((p - start).getDistance() > touchSlop && maxFingers == 1) {
-                mode = if (scrollMode()) TouchMode.Scroll else TouchMode.Pan
-            }
-            TouchMode.Pan -> desktop.setViewport(geometry().panned(p.x - last.x, p.y - last.y))
-            TouchMode.Scroll -> {
-                scrollAccumulator += p.y - last.y
-                scrollAccumulator = emitNotches(scrollAccumulator, desktop, geometry().toDesktop(start))
-            }
-            TouchMode.Drag -> {
-                val d = geometry().toDesktop(p)
-                desktop.press(d.x, d.y, PointerButtons.LEFT)
-            }
-            else -> Unit
-        }
-        last = p
-        event.changes.forEach(PointerInputChange::consume)
+        result.forEach(perform)
     }
 }
 
-/**
- * Turns finger travel into wheel notches. Natural scrolling: content follows
- * the finger, so dragging up scrolls down.
- */
-private fun emitNotches(accumulated: Float, desktop: DesktopController, at: Offset): Float {
-    var rest = accumulated
-    while (abs(rest) >= NOTCH_PX) {
-        val fingerDown = rest > 0
-        desktop.scroll(at.x, at.y, up = fingerDown)
-        rest -= if (fingerDown) NOTCH_PX else -NOTCH_PX
+private fun perform(
+    gesture: Gesture,
+    desktop: DesktopController,
+    g: ViewGeometry,
+    onKeyboard: () -> Unit,
+    onLongPress: () -> Unit,
+) {
+    fun desk(p: Point) = g.toDesktop(Offset(p.x, p.y))
+    when (gesture) {
+        is Gesture.Click -> desk(gesture.at).let { desktop.click(it.x, it.y, PointerButtons.LEFT, gesture.count) }
+        is Gesture.RightClick -> desk(gesture.at).let { desktop.click(it.x, it.y, PointerButtons.RIGHT) }
+        is Gesture.DragStart -> desk(gesture.at).let { desktop.press(it.x, it.y, PointerButtons.LEFT) }
+        is Gesture.DragMove -> desk(gesture.at).let { desktop.press(it.x, it.y, PointerButtons.LEFT) }
+        is Gesture.DragEnd -> desk(gesture.at).let { desktop.release(it.x, it.y) }
+        is Gesture.Pan -> desktop.setViewport(g.panned(gesture.dx, gesture.dy))
+        is Gesture.Zoom -> desktop.setViewport(
+            g.zoomed(gesture.factor, Offset(gesture.focus.x, gesture.focus.y), Offset(gesture.dx, gesture.dy)),
+        )
+        is Gesture.Scroll -> desk(gesture.at).let { desktop.scroll(it.x, it.y, gesture.up) }
+        Gesture.Keyboard -> onKeyboard()
+        Gesture.LongPress -> onLongPress()
     }
-    return rest
 }
 
 private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.mouseInput(

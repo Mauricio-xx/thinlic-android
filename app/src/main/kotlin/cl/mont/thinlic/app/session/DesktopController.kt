@@ -388,11 +388,13 @@ class DesktopController(
 
     fun move(x: Float, y: Float) = pointer(x, y, buttons)
 
-    /** Move there, press, release. */
-    fun click(x: Float, y: Float, button: PointerButtons = PointerButtons.LEFT) {
+    /** Move there, then press and release [count] times. */
+    fun click(x: Float, y: Float, button: PointerButtons = PointerButtons.LEFT, count: Int = 1) {
         pointer(x, y, PointerButtons.NONE)
-        pointer(x, y, button)
-        pointer(x, y, PointerButtons.NONE)
+        repeat(count) {
+            pointer(x, y, button)
+            pointer(x, y, PointerButtons.NONE)
+        }
     }
 
     fun press(x: Float, y: Float, button: PointerButtons) = pointer(x, y, button)

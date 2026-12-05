@@ -91,7 +91,12 @@ fun DesktopScreen(desktop: DesktopController, onDisconnect: () -> Unit) {
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
-            DesktopCanvas(desktop, scrollMode, Modifier.weight(1f).fillMaxWidth())
+            DesktopCanvas(
+                desktop,
+                scrollMode,
+                onKeyboard = { focus.requestFocus(); keyboard?.show() },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
             Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                     if (moreKeys) {

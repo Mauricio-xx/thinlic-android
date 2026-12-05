@@ -1,0 +1,152 @@
+package cl.mont.thinlic.app.ui.desktop
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class TouchGesturesTest {
+    private var scrollMode = false
+    private val g = TouchGestures(touchSlop = 8f, doubleTapSlop = 100f, longPressMs = 400, doubleTapMs = 300) { scrollMode }
+    private val out = mutableListOf<Gesture>()
+
+    private fun at(t: Long, vararg p: Pair<Float, Float>) {
+        out += g.onPointers(p.map { Point(it.first, it.second) }, t)
+    }
+
+    private fun up(t: Long) = at(t)
+    private fun tick(t: Long) {
+        out += g.onTimeout(t)
+    }
+
+    @Test
+    fun `tap clicks only after the double-tap timeout`() {
+        at(0, 10f to 10f)
+        up(50)
+        assertTrue(out.isEmpty())
+        assertEquals(350L, g.deadline)
+        tick(350)
+        assertEquals(listOf(Gesture.Click(Point(10f, 10f))), out)
+        assertNull(g.deadline)
+    }
+
+    @Test
+    fun `double tap is one double click`() {
+        at(0, 10f to 10f); up(50)
+        at(150, 14f to 12f); up(200)
+        assertEquals(listOf(Gesture.Click(Point(10f, 10f), count = 2)), out)
+    }
+
+    @Test
+    fun `double tap then drag holds the left button without a click first`() {
+        at(0, 10f to 10f); up(50)
+        at(150, 10f to 10f)
+        at(160, 30f to 10f)
+        at(170, 60f to 10f)
+        up(180)
+        assertEquals(
+            listOf(
+                Gesture.DragStart(Point(10f, 10f)),
+                Gesture.DragMove(Point(30f, 10f)),
+                Gesture.DragMove(Point(60f, 10f)),
+                Gesture.DragEnd(Point(60f, 10f)),
+            ),
+            out,
+        )
+    }
+
+    @Test
+    fun `second tap far away is two single clicks`() {
+        at(0, 10f to 10f); up(50)
+        at(150, 500f to 500f)
+        assertEquals(listOf(Gesture.Click(Point(10f, 10f))), out)
+        up(200); tick(500)
+        assertEquals(Gesture.Click(Point(500f, 500f)), out.last())
+    }
+
+    @Test
+    fun `tap after the timeout passed without a tick still clicks once`() {
+        at(0, 10f to 10f); up(50)
+        at(1000, 12f to 10f)
+        assertEquals(listOf(Gesture.Click(Point(10f, 10f))), out)
+    }
+
+    @Test
+    fun `long press is a right click with haptics, and later movement is ignored`() {
+        at(0, 10f to 10f)
+        assertEquals(400L, g.deadline)
+        tick(399)
+        assertTrue(out.isEmpty())
+        tick(400)
+        assertEquals(listOf(Gesture.LongPress, Gesture.RightClick(Point(10f, 10f))), out)
+        at(500, 80f to 80f); up(600)
+        assertEquals(2, out.size)
+    }
+
+    @Test
+    fun `drag pans by the full travel, slop included`() {
+        at(0, 10f to 10f)
+        at(10, 30f to 10f)
+        at(20, 30f to 50f)
+        up(30)
+        assertEquals(listOf(Gesture.Pan(20f, 0f), Gesture.Pan(0f, 40f)), out)
+        assertNull(g.deadline)
+    }
+
+    @Test
+    fun `small jitter is still a tap`() {
+        at(0, 10f to 10f)
+        at(10, 14f to 13f)
+        up(20); tick(400)
+        assertEquals(listOf(Gesture.Click(Point(10f, 10f))), out)
+    }
+
+    @Test
+    fun `scroll mode turns a drag into wheel notches`() {
+        scrollMode = true
+        at(0, 10f to 200f)
+        at(10, 10f to 100f) // finger up 100 px: two notches down
+        up(20)
+        assertEquals(listOf(Gesture.Scroll(Point(10f, 200f), up = false), Gesture.Scroll(Point(10f, 200f), up = false)), out)
+    }
+
+    @Test
+    fun `two-finger tap opens the keyboard`() {
+        at(0, 10f to 10f, 100f to 10f)
+        at(30, 100f to 10f)
+        up(60)
+        assertEquals(listOf(Gesture.Keyboard), out)
+    }
+
+    @Test
+    fun `slow two-finger hold is not a keyboard tap`() {
+        at(0, 10f to 10f, 100f to 10f)
+        up(900)
+        assertTrue(out.isEmpty())
+    }
+
+    @Test
+    fun `two fingers moving together scroll`() {
+        at(0, 10f to 200f, 100f to 200f)
+        at(10, 10f to 250f, 100f to 250f)
+        up(20)
+        assertEquals(listOf(Gesture.Scroll(Point(55f, 250f), up = true)), out)
+    }
+
+    @Test
+    fun `pinch zooms around the centroid`() {
+        at(0, 0f to 0f, 100f to 0f)
+        at(10, 0f to 0f, 200f to 0f)
+        up(20)
+        assertEquals(listOf(Gesture.Zoom(2f, Point(50f, 0f), 50f, 0f)), out)
+    }
+
+    @Test
+    fun `a pan that gains a finger becomes a pinch, never a keyboard tap`() {
+        at(0, 10f to 10f)
+        at(10, 40f to 10f)
+        at(20, 40f to 10f, 140f to 10f)
+        up(30)
+        assertEquals(listOf(Gesture.Pan(30f, 0f)), out)
+    }
+}
