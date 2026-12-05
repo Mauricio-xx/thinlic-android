@@ -195,7 +195,8 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.touchInp
     var lastCentroid = Offset.Zero
 
     while (true) {
-        val remaining = longPressMs - (System.currentTimeMillis() - startTime).coerceAtLeast(0)
+        // Same clock as the touch event: uptime, not wall time.
+        val remaining = longPressMs - (android.os.SystemClock.uptimeMillis() - startTime).coerceAtLeast(0)
         val event = if (mode == TouchMode.Undecided && maxFingers == 1) {
             withTimeoutOrNull(remaining.coerceAtLeast(1)) { awaitPointerEvent() }
         } else {
