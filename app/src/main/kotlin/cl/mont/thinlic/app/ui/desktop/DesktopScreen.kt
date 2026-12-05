@@ -5,29 +5,30 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Backspace
+import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Keyboard
@@ -57,7 +58,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.style.TextAlign
@@ -66,53 +66,75 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import cl.mont.thinlic.app.session.DesktopController
-import cl.mont.thinlic.app.ui.TwoPaneWidth
 import cl.mont.thinlic.protocol.input.Keysym
 import cl.mont.thinlic.protocol.input.ModifierLatch
 
 /**
- * The remote desktop, full screen.
- *
- * On the Fold's inner screen the keys and the quality controls live in a panel
- * beside the desktop, so the near-square screen gives the desktop its full
- * height. On the cover screen they collapse into a bar along the bottom that
- * rides up with the soft keyboard.
+ * The remote desktop, full screen, with a key bar along the bottom on both
+ * screens. The bar is one row of grouped keys; F-keys and navigation keys
+ * live in a second row behind "Fn", and quality, resolution and disconnect in
+ * the ⋮ sheet, so the desktop keeps nearly all of the screen.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DesktopScreen(desktop: DesktopController, onDisconnect: () -> Unit) {
     var scrollMode by rememberSaveable { mutableStateOf(false) }
     var terminal by rememberSaveable { mutableStateOf(false) }
+    var moreKeys by rememberSaveable { mutableStateOf(false) }
     var showMenu by rememberSaveable { mutableStateOf(false) }
     var confirmClose by rememberSaveable { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    val actions = DesktopActions(
-        desktop = desktop,
-        scrollMode = scrollMode,
-        terminal = terminal,
-        onToggleKeyboard = { focus.requestFocus(); keyboard?.show() },
-        onToggleScroll = { scrollMode = !scrollMode },
-        onToggleTerminal = { terminal = !terminal },
-        onMenu = { showMenu = true },
-        onDisconnect = { confirmClose = true },
-    )
 
     ImmersiveMode()
     BackHandler { confirmClose = true }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
-        val wide = maxWidth >= TwoPaneWidth
-        if (wide) {
-            Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-                DesktopCanvas(desktop, scrollMode, Modifier.weight(1f).fillMaxHeight())
-                VerticalDivider()
-                SidePanel(actions, Modifier.width(SIDE_PANEL_WIDTH).fillMaxHeight())
-            }
-        } else {
-            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
-                DesktopCanvas(desktop, scrollMode, Modifier.weight(1f).fillMaxWidth())
-                KeyBar(actions, Modifier.fillMaxWidth())
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
+            DesktopCanvas(desktop, scrollMode, Modifier.weight(1f).fillMaxWidth())
+            Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+                Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    if (moreKeys) {
+                        KeyRow {
+                            ModifierKeys(desktop, listOf(ModifierLatch.SUPER))
+                            IconKey(Icons.AutoMirrored.Filled.Backspace, "Backspace") { desktop.key(Keysym.BACKSPACE) }
+                            Divider()
+                            (1..12).forEach { n -> TextKey("F$n") { desktop.key(Keysym.function(n)) } }
+                            Divider()
+                            TextKey("Home") { desktop.key(Keysym.HOME) }
+                            TextKey("End") { desktop.key(Keysym.END) }
+                            TextKey("PgUp") { desktop.key(Keysym.PAGE_UP) }
+                            TextKey("PgDn") { desktop.key(Keysym.PAGE_DOWN) }
+                            TextKey("Ins") { desktop.key(Keysym.INSERT) }
+                            TextKey("Del") { desktop.key(Keysym.DELETE) }
+                        }
+                    }
+                    KeyRow {
+                        IconKey(Icons.Default.MoreVert, "Menu") { showMenu = true }
+                        IconKey(Icons.Default.Keyboard, "Keyboard") { focus.requestFocus(); keyboard?.show() }
+                        Divider()
+                        TextKey("Esc") { desktop.key(Keysym.ESCAPE) }
+                        TextKey("Tab") { desktop.key(Keysym.TAB) }
+                        ModifierKeys(desktop, listOf(ModifierLatch.CONTROL, ModifierLatch.ALT, ModifierLatch.SHIFT))
+                        Divider()
+                        TextKey("←") { desktop.key(Keysym.LEFT) }
+                        TextKey("↑") { desktop.key(Keysym.UP) }
+                        TextKey("↓") { desktop.key(Keysym.DOWN) }
+                        TextKey("→") { desktop.key(Keysym.RIGHT) }
+                        Divider()
+                        IconKey(Icons.AutoMirrored.Filled.KeyboardReturn, "Enter") { desktop.key(Keysym.RETURN) }
+                        Divider()
+                        IconKey(Icons.Default.SwapVert, "Scroll mode", active = scrollMode) { scrollMode = !scrollMode }
+                        // Long press switches to the terminal shortcuts (Ctrl+Shift+C/V).
+                        IconKey(Icons.Default.ContentCopy, "Copy", active = terminal, onLongClick = { terminal = !terminal }) {
+                            desktop.copyShortcut(terminal)
+                        }
+                        IconKey(Icons.Default.ContentPaste, "Paste", active = terminal, onLongClick = { terminal = !terminal }) {
+                            desktop.pasteShortcut(terminal)
+                        }
+                        TextKey("Fn", active = moreKeys) { moreKeys = !moreKeys }
+                    }
+                }
             }
         }
         KeyboardInput(desktop, focus)
@@ -120,11 +142,17 @@ fun DesktopScreen(desktop: DesktopController, onDisconnect: () -> Unit) {
 
     if (showMenu) {
         ModalBottomSheet(onDismissRequest = { showMenu = false }) {
-            Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState())) {
+            Column(
+                Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ResolutionPanel(desktop)
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 QualityPanel(desktop)
-                HorizontalDivider(Modifier.padding(vertical = 12.dp))
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 TextButton(onClick = { showMenu = false; confirmClose = true }) {
-                    Icon(Icons.Default.LinkOff, null); Text("  Desconectar")
+                    Icon(Icons.Default.LinkOff, null)
+                    Text("  Disconnect")
                 }
             }
         }
@@ -132,97 +160,42 @@ fun DesktopScreen(desktop: DesktopController, onDisconnect: () -> Unit) {
     if (confirmClose) {
         AlertDialog(
             onDismissRequest = { confirmClose = false },
-            title = { Text("¿Desconectar?") },
-            text = { Text("La sesión sigue abierta en el servidor y puedes retomarla después.") },
-            confirmButton = { TextButton(onClick = { confirmClose = false; onDisconnect() }) { Text("Desconectar") } },
-            dismissButton = { TextButton(onClick = { confirmClose = false }) { Text("Seguir") } },
+            title = { Text("Disconnect?") },
+            text = { Text("The session stays open on the server, and you can resume it later.") },
+            confirmButton = { TextButton(onClick = { confirmClose = false; onDisconnect() }) { Text("Disconnect") } },
+            dismissButton = { TextButton(onClick = { confirmClose = false }) { Text("Stay") } },
         )
     }
 }
 
-private val SIDE_PANEL_WIDTH = 248.dp
-
-/** What the key bar and the side panel can do; one set of actions, two layouts. */
-private class DesktopActions(
-    val desktop: DesktopController,
-    val scrollMode: Boolean,
-    val terminal: Boolean,
-    val onToggleKeyboard: () -> Unit,
-    val onToggleScroll: () -> Unit,
-    val onToggleTerminal: () -> Unit,
-    val onMenu: () -> Unit,
-    val onDisconnect: () -> Unit,
-)
-
-/** The cover screen: one scrolling row of keys above the soft keyboard. */
+/**
+ * One row of keys: centred when it fits (the inner screen), scrolling
+ * sideways when it does not (the cover screen).
+ */
 @Composable
-private fun KeyBar(a: DesktopActions, modifier: Modifier) {
-    Surface(modifier, color = MaterialTheme.colorScheme.surfaceContainer) {
+private fun KeyRow(content: @Composable RowScope.() -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.horizontalScroll(rememberScrollState()).padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            // First, under the thumb, rather than floating over a corner of
-            // the desktop where it would hide window buttons.
-            IconKey(Icons.Default.MoreVert, "Menú", onClick = a.onMenu)
-            IconKey(Icons.Default.Keyboard, "Teclado", onClick = a.onToggleKeyboard)
-            ModifierKeys(a.desktop)
-            TextKey("Esc") { a.desktop.key(Keysym.ESCAPE) }
-            TextKey("Tab") { a.desktop.key(Keysym.TAB) }
-            TextKey("↵") { a.desktop.key(Keysym.RETURN) }
-            ArrowKeys(a.desktop)
-            IconKey(Icons.Default.SwapVert, "Modo scroll", active = a.scrollMode, onClick = a.onToggleScroll)
-            ClipboardKeys(a)
-            NavigationKeys(a.desktop)
-            (1..12).forEach { n -> TextKey("F$n") { a.desktop.key(Keysym.function(n)) } }
-        }
-    }
-}
-
-/** The inner screen: everything at hand in a column beside the desktop. */
-@Composable
-private fun SidePanel(a: DesktopActions, modifier: Modifier) {
-    Surface(modifier, color = MaterialTheme.colorScheme.surfaceContainer) {
-        Row {
-            Column(
-                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    IconKey(Icons.Default.Keyboard, "Teclado", onClick = a.onToggleKeyboard)
-                    IconKey(Icons.Default.SwapVert, "Modo scroll", active = a.scrollMode, onClick = a.onToggleScroll)
-                    IconKey(Icons.Default.LinkOff, "Desconectar", onClick = a.onDisconnect)
-                }
-                KeyGrid { ModifierKeys(a.desktop) }
-                KeyGrid {
-                    TextKey("Esc") { a.desktop.key(Keysym.ESCAPE) }
-                    TextKey("Tab") { a.desktop.key(Keysym.TAB) }
-                    TextKey("↵") { a.desktop.key(Keysym.RETURN) }
-                    TextKey("⌫") { a.desktop.key(Keysym.BACKSPACE) }
-                }
-                KeyGrid { ArrowKeys(a.desktop) }
-                KeyGrid { NavigationKeys(a.desktop) }
-                KeyGrid { ClipboardKeys(a) }
-                KeyGrid { (1..12).forEach { n -> TextKey("F$n") { a.desktop.key(Keysym.function(n)) } } }
-                HorizontalDivider()
-                QualityPanel(a.desktop)
-            }
-            ScrollStrip(a.desktop)
-        }
+            Modifier
+                .horizontalScroll(rememberScrollState())
+                .widthIn(min = maxWidth)
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+            content = content,
+        )
     }
 }
 
 @Composable
-private fun KeyGrid(content: @Composable () -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        content()
-    }
+private fun Divider() {
+    VerticalDivider(Modifier.height(28.dp).padding(horizontal = 4.dp))
 }
 
 @Composable
-private fun ModifierKeys(desktop: DesktopController) {
+private fun ModifierKeys(desktop: DesktopController, which: List<ModifierLatch>) {
     val modifiers by desktop.modifiers.collectAsState()
-    ModifierLatch.entries.forEach { m ->
+    which.forEach { m ->
         val mode = modifiers[m] ?: DesktopController.ModifierMode.Off
         // Tap latches for the next key; long press locks until tapped again.
         TextKey(
@@ -234,64 +207,8 @@ private fun ModifierKeys(desktop: DesktopController) {
     }
 }
 
-@Composable
-private fun ArrowKeys(desktop: DesktopController) {
-    TextKey("←") { desktop.key(Keysym.LEFT) }
-    TextKey("↑") { desktop.key(Keysym.UP) }
-    TextKey("↓") { desktop.key(Keysym.DOWN) }
-    TextKey("→") { desktop.key(Keysym.RIGHT) }
-}
+private val KEY_SIZE = 44.dp
 
-@Composable
-private fun NavigationKeys(desktop: DesktopController) {
-    TextKey("Inicio") { desktop.key(Keysym.HOME) }
-    TextKey("Fin") { desktop.key(Keysym.END) }
-    TextKey("RePág") { desktop.key(Keysym.PAGE_UP) }
-    TextKey("AvPág") { desktop.key(Keysym.PAGE_DOWN) }
-    TextKey("Supr") { desktop.key(Keysym.DELETE) }
-}
-
-/** Tap: copy or paste. Long press: switch to the terminal shortcuts (Ctrl+Shift). */
-@Composable
-private fun ClipboardKeys(a: DesktopActions) {
-    IconKey(Icons.Default.ContentCopy, "Copiar", active = a.terminal, onLongClick = a.onToggleTerminal) {
-        a.desktop.copyShortcut(a.terminal)
-    }
-    IconKey(Icons.Default.ContentPaste, "Pegar", active = a.terminal, onLongClick = a.onToggleTerminal) {
-        a.desktop.pasteShortcut(a.terminal)
-    }
-}
-
-/**
- * A strip along the panel's edge: slide a thumb on it and the remote desktop
- * scrolls where the pointer last was. Two-finger scrolling on the desktop
- * fights the pinch; this has the gesture to itself.
- */
-@Composable
-private fun ScrollStrip(desktop: DesktopController) {
-    var travel by remember { mutableStateOf(0f) }
-    Box(
-        Modifier
-            .width(28.dp)
-            .fillMaxHeight()
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .pointerInput(Unit) {
-                detectVerticalDragGestures(onDragEnd = { travel = 0f }) { change, dy ->
-                    change.consume()
-                    travel += dy
-                    while (kotlin.math.abs(travel) >= 40f) {
-                        desktop.scroll(up = travel > 0)
-                        travel -= if (travel > 0) 40f else -40f
-                    }
-                }
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Text("⇕", color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-/** At least 48dp, the minimum a thumb hits reliably. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TextKey(
@@ -304,7 +221,7 @@ private fun TextKey(
     val colors = MaterialTheme.colorScheme
     Box(
         Modifier
-            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .sizeIn(minWidth = KEY_SIZE, minHeight = KEY_SIZE)
             .background(
                 when {
                     locked -> colors.primary
@@ -314,7 +231,7 @@ private fun TextKey(
                 RoundedCornerShape(10.dp),
             )
             .combinedClickable(onLongClick = onLongClick, onClick = onClick)
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -338,8 +255,7 @@ private fun IconKey(
     val colors = MaterialTheme.colorScheme
     Box(
         Modifier
-            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-            .height(48.dp)
+            .size(KEY_SIZE)
             .background(if (active) colors.primaryContainer else colors.surfaceContainerHighest, RoundedCornerShape(10.dp))
             .combinedClickable(onLongClick = onLongClick, onClick = onClick),
         contentAlignment = Alignment.Center,
