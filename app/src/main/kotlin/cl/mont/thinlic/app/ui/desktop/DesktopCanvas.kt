@@ -60,6 +60,12 @@ class ViewGeometry(
     viewport: Viewport,
     /** Pixels along the bottom hidden by the soft keyboard and the keys above it. */
     obscuredBottom: Int = 0,
+    /**
+     * Pixels along the bottom covered by the key bar alone. The view stays
+     * where it is, but may be pushed up this far to bring the desktop's
+     * bottom edge (the taskbar) out from under the keys.
+     */
+    private val overlayBottom: Int = 0,
 ) {
     /** The part of the view the desktop can be seen in, and its vertical middle. */
     private val visibleH: Int = (view.height - obscuredBottom).coerceAtLeast(1)
@@ -75,7 +81,7 @@ class ViewGeometry(
 
     val scale: Float = (viewport.scale ?: fitScale).coerceIn(minScale, maxScale)
     val centerX: Float = clampCenter(viewport.centerX, desktopW, view.width)
-    val centerY: Float = clampCenter(viewport.centerY, desktopH, visibleH)
+    val centerY: Float = clampCenterY(viewport.centerY)
 
     /**
      * Keeps every edge of the desktop reachable, and the desktop centred in
@@ -84,6 +90,17 @@ class ViewGeometry(
     private fun clampCenter(center: Float, desktop: Int, viewSize: Int): Float {
         val half = viewSize / 2f / scale
         return if (desktop * scale <= viewSize) desktop / 2f else center.coerceIn(half, desktop - half)
+    }
+
+    /**
+     * Like [clampCenter], but the bottom edge may also rise to the top of the
+     * key bar: at the high end the desktop's bottom sits just above it.
+     */
+    private fun clampCenterY(center: Float): Float {
+        val h = desktopH.toFloat()
+        val low = minOf(midY / scale, h / 2)
+        val high = maxOf(h - (midY - overlayBottom) / scale, h / 2)
+        return center.coerceIn(low, high)
     }
 
     fun toDesktop(p: Offset) = Offset(
@@ -140,6 +157,8 @@ fun DesktopCanvas(
     scrollMode: Boolean,
     /** Pixels along the bottom covered by the soft keyboard and the keys on it. */
     obscuredBottom: Int,
+    /** Pixels along the bottom covered by the key bar when the keyboard is closed. */
+    overlayBottom: Int,
     onKeyboard: () -> Unit,
     onEdgeSwipe: () -> Unit,
     modifier: Modifier = Modifier,
@@ -152,7 +171,7 @@ fun DesktopCanvas(
     val config = LocalViewConfiguration.current
     val context = LocalContext.current
 
-    val geometry = ViewGeometry(viewSize, size.first ?: 0, size.second ?: 0, viewport, obscuredBottom)
+    val geometry = ViewGeometry(viewSize, size.first ?: 0, size.second ?: 0, viewport, obscuredBottom, overlayBottom)
     val currentGeometry by rememberUpdatedState(geometry)
     val currentScrollMode by rememberUpdatedState(scrollMode)
     val currentOnKeyboard by rememberUpdatedState(onKeyboard)

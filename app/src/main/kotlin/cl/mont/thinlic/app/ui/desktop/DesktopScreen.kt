@@ -118,6 +118,7 @@ fun DesktopScreen(desktop: DesktopController, onDisconnect: () -> Unit) {
             desktop,
             scrollMode,
             obscuredBottom = obscured,
+            overlayBottom = if (ime == 0 && showKeys) keyBarHeight else 0,
             onKeyboard = showKeyboard,
             onEdgeSwipe = { toolbar = true },
             modifier = Modifier.fillMaxSize(),
