@@ -52,17 +52,22 @@ class ViewGeometry(val view: IntSize, val desktopW: Int, val desktopH: Int, view
     val fitScale: Float = if (desktopW <= 0 || desktopH <= 0 || view.width <= 0) 1f
     else minOf(view.width / desktopW.toFloat(), view.height / desktopH.toFloat())
 
-    val scale: Float = (viewport.scale ?: fitScale).coerceIn(fitScale, MAX_SCALE)
+    /** Zoom is free between half the fitted size and well past 1:1, as in AVNC. */
+    val minScale: Float = fitScale * MIN_ZOOM
+    val maxScale: Float = maxOf(fitScale * MAX_ZOOM, MAX_SCALE)
+
+    val scale: Float = (viewport.scale ?: fitScale).coerceIn(minScale, maxScale)
     val centerX: Float = clampCenter(viewport.centerX, desktopW, view.width)
     val centerY: Float = clampCenter(viewport.centerY, desktopH, view.height)
 
     /**
-     * Keeps every edge of the desktop reachable and the desktop centred when
-     * it is smaller than the view. The remote taskbar lives at an edge.
+     * Keeps every edge of the desktop reachable. Zoomed out below the view,
+     * the desktop can be moved anywhere inside it, out from under the keys.
      */
     private fun clampCenter(center: Float, desktop: Int, viewSize: Int): Float {
         val half = viewSize / 2f / scale
-        return if (desktop * scale <= viewSize) desktop / 2f else center.coerceIn(half, desktop - half)
+        return if (desktop * scale <= viewSize) center.coerceIn(desktop - half, half)
+        else center.coerceIn(half, desktop - half)
     }
 
     fun toDesktop(p: Offset) = Offset(
@@ -78,25 +83,32 @@ class ViewGeometry(val view: IntSize, val desktopW: Int, val desktopH: Int, view
         view.height / 2f + (desktopH - centerY) * scale,
     )
 
-    fun viewport(): Viewport = Viewport(if (scale <= fitScale * 1.001f) null else scale, centerX, centerY)
+    fun viewport(): Viewport = Viewport(scaleOrNull(), centerX, centerY)
 
     fun panned(dx: Float, dy: Float) = Viewport(scaleOrNull(), centerX - dx / scale, centerY - dy / scale)
 
     /** Zooms around a screen point, keeping the desktop point under it in place. */
     fun zoomed(factor: Float, focus: Offset, pan: Offset): Viewport {
         val anchor = toDesktop(focus)
-        val newScale = (scale * factor).coerceIn(fitScale, MAX_SCALE)
+        val newScale = (scale * factor).coerceIn(minScale, maxScale)
         return Viewport(
-            if (newScale <= fitScale * 1.001f) null else newScale,
+            nullIfFit(newScale),
             anchor.x - (focus.x + pan.x - view.width / 2f) / newScale + pan.x / newScale,
             anchor.y - (focus.y + pan.y - view.height / 2f) / newScale + pan.y / newScale,
         )
     }
 
-    private fun scaleOrNull() = if (scale <= fitScale * 1.001f) null else scale
+    private fun scaleOrNull() = nullIfFit(scale)
+
+    /** At the fitted size, kept as "fit" so it follows the view through a fold. */
+    private fun nullIfFit(s: Float) = if (abs(s / fitScale - 1f) < FIT_SNAP) null else s
 
     companion object {
+        /** Screen pixels per desktop pixel that zoom can always reach. */
         const val MAX_SCALE = 4f
+        const val MIN_ZOOM = 0.5f
+        const val MAX_ZOOM = 5f
+        private const val FIT_SNAP = 0.001f
     }
 }
 

@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -104,54 +103,20 @@ fun DesktopScreen(desktop: DesktopController, onDisconnect: () -> Unit) {
     BackHandler { confirmClose = true }
     BackHandler(enabled = toolbar) { toolbar = false }
 
+    // The desktop always takes the whole screen; the keys, the soft keyboard
+    // and the toolbar float over it, so none of them resizes the remote
+    // desktop. Zoom and pan reach what they cover.
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                DesktopCanvas(
-                    desktop,
-                    scrollMode,
-                    onKeyboard = showKeyboard,
-                    onEdgeSwipe = { toolbar = true },
-                    modifier = Modifier.fillMaxSize(),
-                )
-
-                // A tap outside closes the toolbar without reaching the desktop.
-                if (toolbar) {
-                    Box(
-                        Modifier.fillMaxSize().clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) { toolbar = false },
-                    )
-                }
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = toolbar,
-                    modifier = Modifier.align(Alignment.CenterStart),
-                    enter = slideInHorizontally { -it } + fadeIn(),
-                    exit = slideOutHorizontally { -it } + fadeOut(),
-                ) {
-                    Column(
-                        Modifier
-                            .background(TOOLBAR, RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp))
-                            .verticalScroll(rememberScrollState())
-                            .padding(vertical = 8.dp),
-                    ) {
-                        ToolButton(Icons.Default.Keyboard, "Keyboard") { fromToolbar(showKeyboard) }
-                        ToolButton(Icons.Default.KeyboardCommandKey, "Key bar", checked = showKeys) {
-                            fromToolbar { showKeys = !showKeys; moreKeys = false }
-                        }
-                        ToolButton(Icons.Default.SwapVert, "One-finger scroll", checked = scrollMode) {
-                            fromToolbar { scrollMode = !scrollMode }
-                        }
-                        ToolButton(Icons.Default.ZoomOutMap, "Fit to screen") {
-                            fromToolbar { desktop.setViewport(desktop.viewport.value.copy(scale = null)) }
-                        }
-                        ToolButton(Icons.Default.Tune, "Display and quality") { fromToolbar { showSettings = true } }
-                        ToolButton(Icons.Default.LinkOff, "Disconnect") { fromToolbar { confirmClose = true } }
-                    }
-                }
-            }
-            if (showKeys) {
+        DesktopCanvas(
+            desktop,
+            scrollMode,
+            onKeyboard = showKeyboard,
+            onEdgeSwipe = { toolbar = true },
+            modifier = Modifier.fillMaxSize(),
+        )
+        if (showKeys) {
+            // Safe drawing includes the soft keyboard: the keys ride on top of it.
+            Box(Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing)) {
                 KeyBar(
                     desktop = desktop,
                     moreKeys = moreKeys,
@@ -161,6 +126,42 @@ fun DesktopScreen(desktop: DesktopController, onDisconnect: () -> Unit) {
                     onMoreKeys = { moreKeys = !moreKeys },
                     onTerminal = { terminal = !terminal },
                 )
+            }
+        }
+
+        // A tap outside closes the toolbar without reaching the desktop.
+        if (toolbar) {
+            Box(
+                Modifier.fillMaxSize().clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) { toolbar = false },
+            )
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            visible = toolbar,
+            modifier = Modifier.align(Alignment.CenterStart),
+            enter = slideInHorizontally { -it } + fadeIn(),
+            exit = slideOutHorizontally { -it } + fadeOut(),
+        ) {
+            Column(
+                Modifier
+                    .background(TOOLBAR, RoundedCornerShape(topEnd = 12.dp, bottomEnd = 12.dp))
+                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = 8.dp),
+            ) {
+                ToolButton(Icons.Default.Keyboard, "Keyboard") { fromToolbar(showKeyboard) }
+                ToolButton(Icons.Default.KeyboardCommandKey, "Key bar", checked = showKeys) {
+                    fromToolbar { showKeys = !showKeys; moreKeys = false }
+                }
+                ToolButton(Icons.Default.SwapVert, "One-finger scroll", checked = scrollMode) {
+                    fromToolbar { scrollMode = !scrollMode }
+                }
+                ToolButton(Icons.Default.ZoomOutMap, "Fit to screen") {
+                    fromToolbar { desktop.setViewport(desktop.viewport.value.copy(scale = null)) }
+                }
+                ToolButton(Icons.Default.Tune, "Display and quality") { fromToolbar { showSettings = true } }
+                ToolButton(Icons.Default.LinkOff, "Disconnect") { fromToolbar { confirmClose = true } }
             }
         }
         KeyboardInput(desktop, focus)
