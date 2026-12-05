@@ -7,7 +7,7 @@ import org.junit.jupiter.api.Test
 
 class TouchGesturesTest {
     private var scrollMode = false
-    private val g = TouchGestures(touchSlop = 8f, doubleTapSlop = 100f, longPressMs = 400, doubleTapMs = 300) { scrollMode }
+    private val g = TouchGestures(touchSlop = 8f, doubleTapSlop = 100f, longPressMs = 400, doubleTapMs = 300, edgeWidth = 30f) { scrollMode }
     private val out = mutableListOf<Gesture>()
 
     private fun at(t: Long, vararg p: Pair<Float, Float>) {
@@ -85,9 +85,9 @@ class TouchGesturesTest {
 
     @Test
     fun `drag pans by the full travel, slop included`() {
-        at(0, 10f to 10f)
-        at(10, 30f to 10f)
-        at(20, 30f to 50f)
+        at(0, 110f to 10f)
+        at(10, 130f to 10f)
+        at(20, 130f to 50f)
         up(30)
         assertEquals(listOf(Gesture.Pan(20f, 0f), Gesture.Pan(0f, 40f)), out)
         assertNull(g.deadline)
@@ -143,10 +143,30 @@ class TouchGesturesTest {
 
     @Test
     fun `a pan that gains a finger becomes a pinch, never a keyboard tap`() {
-        at(0, 10f to 10f)
-        at(10, 40f to 10f)
-        at(20, 40f to 10f, 140f to 10f)
+        at(0, 110f to 10f)
+        at(10, 140f to 10f)
+        at(20, 140f to 10f, 240f to 10f)
         up(30)
         assertEquals(listOf(Gesture.Pan(30f, 0f)), out)
+    }
+
+    @Test
+    fun `swipe right from the left edge opens the toolbar instead of panning`() {
+        at(0, 5f to 300f)
+        at(10, 40f to 305f)
+        at(20, 90f to 305f)
+        up(30)
+        assertEquals(listOf(Gesture.EdgeSwipe), out)
+    }
+
+    @Test
+    fun `vertical drag from the edge still pans, and a tap there still clicks`() {
+        at(0, 5f to 300f)
+        at(10, 8f to 340f)
+        up(20)
+        assertEquals(listOf(Gesture.Pan(3f, 40f)), out)
+        out.clear()
+        at(500, 5f to 300f); up(520); tick(900)
+        assertEquals(listOf(Gesture.Click(Point(5f, 300f))), out)
     }
 }

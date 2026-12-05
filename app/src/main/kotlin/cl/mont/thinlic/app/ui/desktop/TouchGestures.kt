@@ -22,6 +22,9 @@ sealed interface Gesture {
     data class Scroll(val at: Point, val up: Boolean) : Gesture
     data object Keyboard : Gesture
 
+    /** A swipe in from the left edge: opens the toolbar. */
+    data object EdgeSwipe : Gesture
+
     /** Cue for haptic feedback. */
     data object LongPress : Gesture
 }
@@ -40,6 +43,7 @@ sealed interface Gesture {
  * | two-finger drag | wheel |
  * | pinch | zoom |
  * | two-finger tap | soft keyboard |
+ * | swipe in from the left edge | toolbar |
  *
  * A tap is held back for the double-tap timeout: sending it at once would
  * make a double-tap-drag a click followed by a press, which the desktop reads
@@ -53,6 +57,8 @@ class TouchGestures(
     private val doubleTapSlop: Float,
     private val longPressMs: Long,
     private val doubleTapMs: Long,
+    /** Touches starting this close to the left edge can open the toolbar. */
+    private val edgeWidth: Float = 0f,
     private val oneFingerScroll: () -> Boolean = { false },
 ) {
     private sealed interface State
@@ -112,6 +118,11 @@ class TouchGestures(
             is Down -> when {
                 p.isEmpty() -> state = TapPending(s.start, time)
                 p.size >= 2 -> state = twoDown(p, time, tap = true)
+                p[0].distanceTo(s.start) > touchSlop && s.start.x < edgeWidth &&
+                    p[0].x - s.start.x > abs(p[0].y - s.start.y) -> {
+                    out += Gesture.EdgeSwipe
+                    state = Spent
+                }
                 p[0].distanceTo(s.start) > touchSlop -> {
                     state = if (oneFingerScroll()) OneScroll(s.start, s.start) else Pan(s.start)
                     step(p, time, out)

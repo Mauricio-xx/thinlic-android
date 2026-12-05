@@ -29,6 +29,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.systemGestureExclusion
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.unit.IntSize
@@ -108,6 +111,7 @@ fun DesktopCanvas(
     desktop: DesktopController,
     scrollMode: Boolean,
     onKeyboard: () -> Unit,
+    onEdgeSwipe: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val frame by desktop.frame.collectAsState()
@@ -122,12 +126,16 @@ fun DesktopCanvas(
     val currentGeometry by rememberUpdatedState(geometry)
     val currentScrollMode by rememberUpdatedState(scrollMode)
     val currentOnKeyboard by rememberUpdatedState(onKeyboard)
+    val currentOnEdgeSwipe by rememberUpdatedState(onEdgeSwipe)
+    val edgePx = with(LocalDensity.current) { EDGE_WIDTH.toPx() }
+    val exclusionPx = with(LocalDensity.current) { EDGE_EXCLUSION_HEIGHT.toPx() }
     val gestures = remember {
         TouchGestures(
             touchSlop = config.touchSlop,
             doubleTapSlop = android.view.ViewConfiguration.get(context).scaledDoubleTapSlop.toFloat(),
             longPressMs = config.longPressTimeoutMillis,
             doubleTapMs = config.doubleTapTimeoutMillis,
+            edgeWidth = edgePx,
             oneFingerScroll = { currentScrollMode },
         )
     }
@@ -151,9 +159,16 @@ fun DesktopCanvas(
         modifier
             .fillMaxSize()
             .onSizeChanged { viewSize = it }
+            // Keep the system back gesture off the middle of the left edge,
+            // where a swipe opens the toolbar. Android caps this height.
+            .systemGestureExclusion {
+                val mid = it.size.height / 2f
+                androidx.compose.ui.geometry.Rect(0f, mid - exclusionPx / 2, edgePx, mid + exclusionPx / 2)
+            }
             .pointerInput(Unit) { mouseInput(desktop) { currentGeometry } }
             .pointerInput(Unit) {
                 touchInput(gestures) { gesture ->
+                    if (gesture == Gesture.EdgeSwipe) return@touchInput currentOnEdgeSwipe()
                     perform(gesture, desktop, currentGeometry, currentOnKeyboard) {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     }
@@ -168,6 +183,9 @@ fun DesktopCanvas(
         drawIntoCanvas { it.nativeCanvas.drawBitmap(bitmap, source, geometry.destination(), paint) }
     }
 }
+
+private val EDGE_WIDTH = 24.dp
+private val EDGE_EXCLUSION_HEIGHT = 200.dp
 
 /**
  * Feeds touches to [gestures], waking for its timers. Event times and timer
@@ -215,6 +233,7 @@ private fun perform(
         )
         is Gesture.Scroll -> desk(gesture.at).let { desktop.scroll(it.x, it.y, gesture.up) }
         Gesture.Keyboard -> onKeyboard()
+        Gesture.EdgeSwipe -> Unit
         Gesture.LongPress -> onLongPress()
     }
 }
