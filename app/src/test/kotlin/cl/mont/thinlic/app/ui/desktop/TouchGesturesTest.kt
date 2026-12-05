@@ -11,7 +11,7 @@ class TouchGesturesTest {
     private val out = mutableListOf<Gesture>()
 
     private fun at(t: Long, vararg p: Pair<Float, Float>) {
-        out += g.onPointers(p.map { Point(it.first, it.second) }, t)
+        out += g.onPointers(p.map { Point(it.first, it.second) }, t).filter { it != Gesture.Touch }
     }
 
     private fun up(t: Long) = at(t)
@@ -88,7 +88,7 @@ class TouchGesturesTest {
         at(0, 110f to 10f)
         at(10, 130f to 10f)
         at(20, 130f to 50f)
-        up(30)
+        up(300) // held still first, so no glide
         assertEquals(listOf(Gesture.Pan(20f, 0f), Gesture.Pan(0f, 40f)), out)
         assertNull(g.deadline)
     }
@@ -168,5 +168,26 @@ class TouchGesturesTest {
         out.clear()
         at(500, 5f to 300f); up(520); tick(900)
         assertEquals(listOf(Gesture.Click(Point(5f, 300f))), out)
+    }
+
+    @Test
+    fun `a fast pan glides on release, a slow or stopped one does not`() {
+        at(0, 200f to 200f)
+        at(10, 220f to 200f)
+        at(20, 240f to 200f)
+        up(25)
+        assertEquals(Gesture.Fling(2f, 0f), out.last())
+
+        out.clear()
+        at(1000, 200f to 200f)
+        at(1010, 220f to 200f)
+        at(1020, 240f to 200f)
+        up(1300)
+        assertTrue(out.none { it is Gesture.Fling })
+    }
+
+    @Test
+    fun `every new touch tells the caller to stop a glide`() {
+        assertEquals(listOf(Gesture.Touch), g.onPointers(listOf(Point(200f, 200f)), 0))
     }
 }

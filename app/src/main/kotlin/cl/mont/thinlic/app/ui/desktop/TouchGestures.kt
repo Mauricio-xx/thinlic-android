@@ -16,6 +16,12 @@ sealed interface Gesture {
     data class DragMove(val at: Point) : Gesture
     data class DragEnd(val at: Point) : Gesture
     data class Pan(val dx: Float, val dy: Float) : Gesture
+
+    /** A pan let go while moving, in pixels per millisecond: keep gliding. */
+    data class Fling(val vx: Float, val vy: Float) : Gesture
+
+    /** A finger came down: stop any glide. */
+    data object Touch : Gesture
     data class Zoom(val factor: Float, val focus: Point, val dx: Float, val dy: Float) : Gesture
 
     /** One wheel notch. */
@@ -39,7 +45,7 @@ sealed interface Gesture {
  * | double tap | double click |
  * | long press | right click |
  * | double tap, then drag | left-button drag (select, move windows) |
- * | one finger drag | pan the view ([oneFingerScroll]: wheel) |
+ * | one finger drag | pan the view, gliding on release ([oneFingerScroll]: wheel) |
  * | two-finger drag | wheel |
  * | pinch | zoom |
  * | two-finger tap | soft keyboard |
@@ -66,7 +72,10 @@ class TouchGestures(
     private class Down(val start: Point, val time: Long) : State
     private class TapPending(val at: Point, val upTime: Long) : State
     private class SecondDown(val tap: Point, val start: Point) : State
-    private class Pan(var last: Point) : State
+    private class Pan(var last: Point, var lastTime: Long) : State {
+        /** Recent positions with their times, for the release velocity. */
+        val trail = ArrayDeque<Pair<Long, Point>>()
+    }
     private class OneScroll(var last: Point, val at: Point, var rest: Float = 0f) : State
     private class Drag(var last: Point) : State
     private class TwoDown(val time: Long, val tap: Boolean, val span: Float, val centroid: Point) : State
@@ -110,10 +119,9 @@ class TouchGestures(
 
     private fun step(p: List<Point>, time: Long, out: MutableList<Gesture>) {
         when (val s = state) {
-            Idle -> state = when (p.size) {
-                0 -> Idle
-                1 -> Down(p[0], time)
-                else -> twoDown(p, time, tap = true)
+            Idle -> if (p.isNotEmpty()) {
+                out += Gesture.Touch
+                state = if (p.size == 1) Down(p[0], time) else twoDown(p, time, tap = true)
             }
             is Down -> when {
                 p.isEmpty() -> state = TapPending(s.start, time)
@@ -124,7 +132,7 @@ class TouchGestures(
                     state = Spent
                 }
                 p[0].distanceTo(s.start) > touchSlop -> {
-                    state = if (oneFingerScroll()) OneScroll(s.start, s.start) else Pan(s.start)
+                    state = if (oneFingerScroll()) OneScroll(s.start, s.start) else Pan(s.start, s.time)
                     step(p, time, out)
                 }
             }
@@ -153,11 +161,17 @@ class TouchGestures(
                 }
             }
             is Pan -> when {
-                p.isEmpty() -> state = Idle
+                p.isEmpty() -> {
+                    fling(s, time)?.let { out += it }
+                    state = Idle
+                }
                 p.size >= 2 -> state = twoDown(p, time, tap = false)
                 else -> {
                     out += Gesture.Pan(p[0].x - s.last.x, p[0].y - s.last.y)
                     s.last = p[0]
+                    s.lastTime = time
+                    s.trail.addLast(time to p[0])
+                    while (s.trail.size > 2 && time - s.trail.first().first > FLING_WINDOW_MS) s.trail.removeFirst()
                 }
             }
             is OneScroll -> when {
@@ -218,6 +232,18 @@ class TouchGestures(
         }
     }
 
+    /** The release velocity of a pan, if the finger was still moving fast when lifted. */
+    private fun fling(s: Pan, upTime: Long): Gesture.Fling? {
+        val (t0, p0) = s.trail.firstOrNull() ?: return null
+        // Held still before lifting: no glide.
+        if (upTime - s.lastTime > FLING_WINDOW_MS) return null
+        val dt = (s.lastTime - t0).toFloat()
+        if (dt <= 0f) return null
+        val vx = (s.last.x - p0.x) / dt
+        val vy = (s.last.y - p0.y) / dt
+        return if (hypot(vx, vy) >= MIN_FLING_PX_PER_MS) Gesture.Fling(vx, vy) else null
+    }
+
     private fun twoDown(p: List<Point>, time: Long, tap: Boolean) = TwoDown(time, tap, span(p), centroid(p))
 
     private fun span(p: List<Point>) = p[0].distanceTo(p[1])
@@ -240,5 +266,7 @@ class TouchGestures(
     companion object {
         /** Pixels of finger travel per wheel notch, about a mouse wheel's detent. */
         const val NOTCH_PX = 48f
+        private const val FLING_WINDOW_MS = 100L
+        private const val MIN_FLING_PX_PER_MS = 0.5f
     }
 }

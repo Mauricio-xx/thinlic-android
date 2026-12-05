@@ -39,6 +39,12 @@ import cl.mont.thinlic.app.session.DesktopController
 import cl.mont.thinlic.app.session.Viewport
 import cl.mont.thinlic.protocol.rfb.PointerButtons
 import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.hypot
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameMillis
 
 /**
  * Maps between screen pixels and desktop pixels for one view size.
@@ -164,6 +170,9 @@ fun DesktopCanvas(
         }
     }
 
+    val scope = rememberCoroutineScope()
+    var glide by remember { mutableStateOf<Job?>(null) }
+
     val paint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
     val source = remember { Rect() }
 
@@ -180,7 +189,15 @@ fun DesktopCanvas(
             .pointerInput(Unit) { mouseInput(desktop) { currentGeometry } }
             .pointerInput(Unit) {
                 touchInput(gestures) { gesture ->
-                    if (gesture == Gesture.EdgeSwipe) return@touchInput currentOnEdgeSwipe()
+                    when (gesture) {
+                        Gesture.EdgeSwipe -> return@touchInput currentOnEdgeSwipe()
+                        Gesture.Touch -> return@touchInput run { glide?.cancel() }
+                        is Gesture.Fling -> return@touchInput run {
+                            glide?.cancel()
+                            glide = scope.launch { glide(gesture) { dx, dy -> desktop.setViewport(currentGeometry.panned(dx, dy)) } }
+                        }
+                        else -> Unit
+                    }
                     perform(gesture, desktop, currentGeometry, currentOnKeyboard) {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     }
@@ -195,6 +212,27 @@ fun DesktopCanvas(
         drawIntoCanvas { it.nativeCanvas.drawBitmap(bitmap, source, geometry.destination(), paint) }
     }
 }
+
+/**
+ * Keeps a released pan moving, slowing down exponentially, one step per
+ * display frame.
+ */
+private suspend fun glide(fling: Gesture.Fling, pan: (Float, Float) -> Unit) {
+    var vx = fling.vx
+    var vy = fling.vy
+    var last = withFrameMillis { it }
+    while (hypot(vx, vy) > 0.02f) {
+        val now = withFrameMillis { it }
+        val dt = (now - last).toFloat()
+        last = now
+        pan(vx * dt, vy * dt)
+        val decay = exp(-dt / GLIDE_TIME_CONSTANT_MS)
+        vx *= decay
+        vy *= decay
+    }
+}
+
+private const val GLIDE_TIME_CONSTANT_MS = 325f
 
 private val EDGE_WIDTH = 24.dp
 private val EDGE_EXCLUSION_HEIGHT = 200.dp
@@ -245,7 +283,7 @@ private fun perform(
         )
         is Gesture.Scroll -> desk(gesture.at).let { desktop.scroll(it.x, it.y, gesture.up) }
         Gesture.Keyboard -> onKeyboard()
-        Gesture.EdgeSwipe -> Unit
+        Gesture.EdgeSwipe, Gesture.Touch, is Gesture.Fling -> Unit
         Gesture.LongPress -> onLongPress()
     }
 }
