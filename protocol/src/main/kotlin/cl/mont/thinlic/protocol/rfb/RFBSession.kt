@@ -26,6 +26,13 @@ sealed class RFBServerEvent {
 
     /** The remote clipboard changed. Latin-1 on the wire, per RFC 6143. */
     data class Clipboard(val text: String) : RFBServerEvent()
+
+    /**
+     * The server would not resize the desktop as this client asked.
+     * [status] is the ExtendedDesktopSize code: 1 prohibited, 2 out of
+     * resources, 3 invalid screen layout.
+     */
+    data class ResizeRefused(val status: Int) : RFBServerEvent()
 }
 
 /**
@@ -63,6 +70,14 @@ class RFBSession private constructor(
     private class Settings(val pixelFormat: PixelFormat, val encodings: List<Int>)
 
     private val pending = AtomicReference<Settings?>(null)
+
+    /**
+     * The server's screen layout, once it has sent one. Non-empty means it
+     * speaks ExtendedDesktopSize and will take [desktopSizeRequest].
+     */
+    @Volatile
+    var screens: List<RFBScreen> = emptyList()
+        private set
 
     private val wholeScreen: FramebufferRect
         get() = FramebufferRect(
@@ -180,6 +195,7 @@ class RFBSession private constructor(
 
         val changed = ArrayList<FramebufferRect>()
         var resizedTo: Pair<Int, Int>? = null
+        var refused: Int? = null
         repeat(count) {
             val rectHeader = ByteReader(stream.read(12))
             val rect = FramebufferRect.read(rectHeader)
@@ -208,6 +224,25 @@ class RFBSession private constructor(
                     hextile.decode(rect, reader, framebuffer, converter)
                 }
                 Encoding.TIGHT.value -> tight.decode(rect, stream, framebuffer, converter)
+                Encoding.EXTENDED_DESKTOP_SIZE.value -> {
+                    // x is why it was sent (0 server, 1 this client asked,
+                    // 2 another client asked), y the result of a request.
+                    val header = ByteReader(stream.read(4))
+                    val count = header.readUInt8()
+                    val layout = ByteReader(stream.read(count * RFBScreen.WIRE_SIZE))
+                    val status = rect.y
+                    if (status != 0) {
+                        if (rect.x == 1) refused = status
+                        return@repeat
+                    }
+                    screens = List(count) { RFBScreen.read(layout) }
+                    if (rect.width != framebuffer.width || rect.height != framebuffer.height) {
+                        framebuffer.resize(rect.width, rect.height)
+                        resizedTo = rect.width to rect.height
+                        changed.clear()
+                    }
+                    return@repeat
+                }
                 Encoding.DESKTOP_SIZE.value -> {
                     // A pseudo-rectangle: its size is the new desktop size and it
                     // carries no pixels.
@@ -222,6 +257,7 @@ class RFBSession private constructor(
         }
 
         resizedTo?.let { (width, height) -> return RFBServerEvent.Resized(width, height) }
+        refused?.let { if (changed.isEmpty()) return RFBServerEvent.ResizeRefused(it) }
         return RFBServerEvent.Updated(changed, stream.count)
     }
 
@@ -232,6 +268,20 @@ class RFBSession private constructor(
                     "falls outside the ${framebuffer.width}x${framebuffer.height} framebuffer",
             )
         }
+    }
+
+    /**
+     * The `SetDesktopSize` message for a single screen of [width] x [height],
+     * or null while the server has not shown it supports resizing. Safe to
+     * call from any thread; the caller sends it whenever it likes, since the
+     * answer arrives as an ordinary update.
+     */
+    fun desktopSizeRequest(width: Int, height: Int): ByteArray? {
+        val current = screens.firstOrNull() ?: return null
+        // Keep the server's own screen id, as the extension asks.
+        return RFBClientMessage.setDesktopSize(
+            width, height, listOf(RFBScreen(current.id, 0, 0, width, height, current.flags)),
+        )
     }
 
     /** Releases the Tight decoder's zlib streams. */
@@ -278,6 +328,7 @@ class RFBSession private constructor(
             add(Encoding.COPY_RECT.value)
             add(Encoding.HEXTILE.value)
             add(Encoding.RAW.value)
+            add(Encoding.EXTENDED_DESKTOP_SIZE.value)
             add(Encoding.DESKTOP_SIZE.value)
             add(Encoding.compressionLevel(compressionLevel))
             if (jpegQuality != null) add(Encoding.jpegQuality(jpegQuality))

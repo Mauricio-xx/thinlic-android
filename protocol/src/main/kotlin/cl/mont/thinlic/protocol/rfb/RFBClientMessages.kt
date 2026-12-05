@@ -154,4 +154,43 @@ object RFBClientMessage {
         w.writeBytes(latin1)
         return w.bytes
     }
+
+    /**
+     * `SetDesktopSize` (ExtendedDesktopSize extension): asks the server to
+     * resize the desktop to [width] x [height], laid out as [screens]. The
+     * server answers with an ExtendedDesktopSize rectangle saying whether it
+     * did.
+     */
+    fun setDesktopSize(width: Int, height: Int, screens: List<RFBScreen>): ByteArray {
+        val w = ByteWriter(8 + screens.size * RFBScreen.WIRE_SIZE)
+        w.writeUInt8(ClientMessageType.SET_DESKTOP_SIZE.value)
+        w.writePadding(1)
+        w.writeUInt16(width)
+        w.writeUInt16(height)
+        w.writeUInt8(screens.size)
+        w.writePadding(1)
+        screens.forEach { it.write(w) }
+        return w.bytes
+    }
+}
+
+/**
+ * One screen of the remote desktop's layout (ExtendedDesktopSize extension).
+ * A single-monitor desktop has one, covering the whole framebuffer.
+ */
+data class RFBScreen(val id: Long, val x: Int, val y: Int, val width: Int, val height: Int, val flags: Long = 0) {
+    fun write(w: ByteWriter) {
+        w.writeUInt32(id)
+        w.writeUInt16(x); w.writeUInt16(y); w.writeUInt16(width); w.writeUInt16(height)
+        w.writeUInt32(flags)
+    }
+
+    companion object {
+        const val WIRE_SIZE = 16
+
+        fun read(r: ByteReader) = RFBScreen(
+            id = r.readUInt32(), x = r.readUInt16(), y = r.readUInt16(),
+            width = r.readUInt16(), height = r.readUInt16(), flags = r.readUInt32(),
+        )
+    }
 }

@@ -96,6 +96,9 @@ enum class ClientMessageType(val value: Int) {
     KEY_EVENT(4),
     POINTER_EVENT(5),
     CLIENT_CUT_TEXT(6),
+
+    /** Asks the server to change the desktop size (ExtendedDesktopSize extension). */
+    SET_DESKTOP_SIZE(251),
 }
 
 /** Server-to-client message types (RFC 6143 section 7.6). */
@@ -133,6 +136,14 @@ enum class Encoding(val value: Int) {
 
     /** A client-drawn cursor, so it does not lag behind the network. */
     CURSOR(-239),
+
+    /**
+     * The ExtendedDesktopSize extension: the server describes its screen
+     * layout and accepts `SetDesktopSize`, so the client can make the remote
+     * desktop match its own screen. TigerVNC's Xvnc, which ThinLinc ships,
+     * supports it.
+     */
+    EXTENDED_DESKTOP_SIZE(-308),
 
     /** Tight compression level, from -256 (0) to -247 (9). */
     COMPRESSION_LEVEL_0(-256),

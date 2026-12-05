@@ -32,11 +32,11 @@ class RFBSessionSettingsTests {
     @Test
     fun testEncodingsForListsTightFirstAndJpegOnlyWhenAsked() {
         assertEquals(
-            listOf(7, 1, 5, 0, -223, Encoding.compressionLevel(2), Encoding.jpegQuality(6)),
+            listOf(7, 1, 5, 0, -308, -223, Encoding.compressionLevel(2), Encoding.jpegQuality(6)),
             RFBSession.encodingsFor(tight = true, jpegQuality = 6, compressionLevel = 2),
         )
         assertEquals(
-            listOf(1, 5, 0, -223, Encoding.compressionLevel(9)),
+            listOf(1, 5, 0, -308, -223, Encoding.compressionLevel(9)),
             RFBSession.encodingsFor(tight = false, jpegQuality = null, compressionLevel = 9),
         )
     }
