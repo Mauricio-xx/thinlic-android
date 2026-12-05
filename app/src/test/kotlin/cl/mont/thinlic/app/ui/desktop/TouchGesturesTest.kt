@@ -11,7 +11,7 @@ class TouchGesturesTest {
     private val out = mutableListOf<Gesture>()
 
     private fun at(t: Long, vararg p: Pair<Float, Float>) {
-        out += g.onPointers(p.map { Point(it.first, it.second) }, t).filter { it != Gesture.Touch }
+        out += g.onPointers(p.map { Point(it.first, it.second) }, t).filter { it !is Gesture.Touch }
     }
 
     private fun up(t: Long) = at(t)
@@ -187,7 +187,7 @@ class TouchGesturesTest {
     }
 
     @Test
-    fun `every new touch tells the caller to stop a glide`() {
-        assertEquals(listOf(Gesture.Touch), g.onPointers(listOf(Point(200f, 200f)), 0))
+    fun `every new touch tells the caller where it landed`() {
+        assertEquals(listOf(Gesture.Touch(Point(200f, 200f))), g.onPointers(listOf(Point(200f, 200f)), 0))
     }
 }

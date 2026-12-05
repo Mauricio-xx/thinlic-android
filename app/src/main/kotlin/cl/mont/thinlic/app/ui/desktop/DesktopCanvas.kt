@@ -28,7 +28,6 @@ import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.ui.unit.dp
@@ -44,6 +43,9 @@ import kotlin.math.hypot
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.runtime.withFrameMillis
 
 /**
@@ -169,7 +171,7 @@ fun DesktopCanvas(
     var viewSize by remember { mutableStateOf(IntSize.Zero) }
     val haptics = LocalHapticFeedback.current
     val config = LocalViewConfiguration.current
-    val context = LocalContext.current
+    val density = LocalDensity.current
 
     val geometry = ViewGeometry(viewSize, size.first ?: 0, size.second ?: 0, viewport, obscuredBottom, overlayBottom)
     val currentGeometry by rememberUpdatedState(geometry)
@@ -181,7 +183,9 @@ fun DesktopCanvas(
     val gestures = remember {
         TouchGestures(
             touchSlop = config.touchSlop,
-            doubleTapSlop = android.view.ViewConfiguration.get(context).scaledDoubleTapSlop.toFloat(),
+            // Tighter than Android's 100 dp: two quick taps on neighbouring
+            // buttons are two clicks, not a double click on the first.
+            doubleTapSlop = with(density) { DOUBLE_TAP_SLOP.toPx() },
             longPressMs = config.longPressTimeoutMillis,
             doubleTapMs = config.doubleTapTimeoutMillis,
             edgeWidth = edgePx,
@@ -215,6 +219,18 @@ fun DesktopCanvas(
         if (delta != 0) desktop.setViewport(currentGeometry.panned(0f, -delta / 2f))
     }
 
+    // A ring where the last click landed, fading out.
+    var mark by remember { mutableStateOf<Pair<Offset, Long>?>(null) }
+    var markAlpha by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(mark) {
+        val start = mark?.second ?: return@LaunchedEffect
+        do {
+            val t = (withFrameMillis { SystemClock.uptimeMillis() } - start) / MARK_MS.toFloat()
+            markAlpha = (1f - t).coerceIn(0f, 1f)
+        } while (t < 1f)
+    }
+    val markColor = Color.White
+
     val paint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
     val source = remember { Rect() }
 
@@ -233,7 +249,16 @@ fun DesktopCanvas(
                 touchInput(gestures) { gesture ->
                     when (gesture) {
                         Gesture.EdgeSwipe -> return@touchInput currentOnEdgeSwipe()
-                        Gesture.Touch -> return@touchInput run { glide?.cancel() }
+                        is Gesture.Touch -> return@touchInput run {
+                            glide?.cancel()
+                            // The remote pointer jumps under the finger at once,
+                            // so the click target shows before the click lands.
+                            currentGeometry.toDesktop(Offset(gesture.at.x, gesture.at.y)).let { desktop.move(it.x, it.y) }
+                        }
+                        is Gesture.Click, is Gesture.RightClick -> {
+                            val at = if (gesture is Gesture.Click) gesture.at else (gesture as Gesture.RightClick).at
+                            mark = Offset(at.x, at.y) to SystemClock.uptimeMillis()
+                        }
                         is Gesture.Fling -> return@touchInput run {
                             glide?.cancel()
                             glide = scope.launch { glide(gesture) { dx, dy -> desktop.setViewport(currentGeometry.panned(dx, dy)) } }
@@ -252,6 +277,13 @@ fun DesktopCanvas(
         // Sharp pixels when zoomed in, smoothed when shrunk to fit.
         paint.isFilterBitmap = geometry.scale < 1f
         drawIntoCanvas { it.nativeCanvas.drawBitmap(bitmap, source, geometry.destination(), paint) }
+        mark?.let { (at, _) ->
+            if (markAlpha > 0f) {
+                val r = MARK_RADIUS.toPx()
+                drawCircle(Color.Black.copy(alpha = 0.5f * markAlpha), r, at, style = Stroke(4.dp.toPx()))
+                drawCircle(markColor.copy(alpha = markAlpha), r, at, style = Stroke(2.dp.toPx()))
+            }
+        }
     }
 }
 
@@ -275,6 +307,10 @@ private suspend fun glide(fling: Gesture.Fling, pan: (Float, Float) -> Unit) {
 }
 
 private const val GLIDE_TIME_CONSTANT_MS = 325f
+
+private val DOUBLE_TAP_SLOP = 40.dp
+private val MARK_RADIUS = 14.dp
+private const val MARK_MS = 350L
 
 private val EDGE_WIDTH = 24.dp
 private val EDGE_EXCLUSION_HEIGHT = 200.dp
@@ -325,7 +361,7 @@ private fun perform(
         )
         is Gesture.Scroll -> desk(gesture.at).let { desktop.scroll(it.x, it.y, gesture.up) }
         Gesture.Keyboard -> onKeyboard()
-        Gesture.EdgeSwipe, Gesture.Touch, is Gesture.Fling -> Unit
+        Gesture.EdgeSwipe, is Gesture.Touch, is Gesture.Fling -> Unit
         Gesture.LongPress -> onLongPress()
     }
 }

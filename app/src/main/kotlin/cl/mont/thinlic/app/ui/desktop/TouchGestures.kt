@@ -20,8 +20,8 @@ sealed interface Gesture {
     /** A pan let go while moving, in pixels per millisecond: keep gliding. */
     data class Fling(val vx: Float, val vy: Float) : Gesture
 
-    /** A finger came down: stop any glide. */
-    data object Touch : Gesture
+    /** A first finger came down: stop any glide, and show the pointer there. */
+    data class Touch(val at: Point) : Gesture
     data class Zoom(val factor: Float, val focus: Point, val dx: Float, val dy: Float) : Gesture
 
     /** One wheel notch. */
@@ -120,7 +120,7 @@ class TouchGestures(
     private fun step(p: List<Point>, time: Long, out: MutableList<Gesture>) {
         when (val s = state) {
             Idle -> if (p.isNotEmpty()) {
-                out += Gesture.Touch
+                out += Gesture.Touch(p[0])
                 state = if (p.size == 1) Down(p[0], time) else twoDown(p, time, tap = true)
             }
             is Down -> when {

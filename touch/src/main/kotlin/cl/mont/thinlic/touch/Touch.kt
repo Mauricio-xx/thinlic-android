@@ -18,12 +18,24 @@ class Touch : Instrumentation() {
     override fun onStart() {
         val result = Bundle()
         try {
-            play(parse(args.getString("g")!!), args.getString("ms")?.toLong() ?: 400L)
+            val hover = args.getString("hover")
+            if (hover != null) hover(hover.split(',').map(String::toFloat))
+            else play(parse(args.getString("g")!!), args.getString("ms")?.toLong() ?: 400L)
             result.putString("result", "ok")
         } catch (e: Exception) {
             result.putString("result", "error: $e")
         }
         finish(0, result)
+    }
+
+    /** Moves a mouse pointer there without pressing: where would a click land? */
+    private fun hover(p: List<Float>) {
+        val props = arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_MOUSE })
+        val coords = arrayOf(MotionEvent.PointerCoords().apply { x = p[0]; y = p[1] })
+        val now = SystemClock.uptimeMillis()
+        val e = MotionEvent.obtain(now, now, MotionEvent.ACTION_HOVER_MOVE, 1, props, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0)
+        uiAutomation.injectInputEvent(e, true)
+        e.recycle()
     }
 
     private class Finger(val x1: Float, val y1: Float, val x2: Float, val y2: Float)
