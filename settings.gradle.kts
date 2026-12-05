@@ -24,3 +24,5 @@ include(":transport")
 include(":app")
 // Command-line probe against a real server. Not part of the app.
 include(":probe")
+// Multi-finger gesture injector for testing on a device. Not part of the app.
+include(":touch")
