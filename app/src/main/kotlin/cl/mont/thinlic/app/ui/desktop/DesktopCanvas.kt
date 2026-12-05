@@ -78,13 +78,12 @@ class ViewGeometry(
     val centerY: Float = clampCenter(viewport.centerY, desktopH, visibleH)
 
     /**
-     * Keeps every edge of the desktop reachable. Zoomed out below the view,
-     * the desktop can be moved anywhere inside it, out from under the keys.
+     * Keeps every edge of the desktop reachable, and the desktop centred in
+     * the visible area when it is smaller, as AVNC does.
      */
     private fun clampCenter(center: Float, desktop: Int, viewSize: Int): Float {
         val half = viewSize / 2f / scale
-        return if (desktop * scale <= viewSize) center.coerceIn(desktop - half, half)
-        else center.coerceIn(half, desktop - half)
+        return if (desktop * scale <= viewSize) desktop / 2f else center.coerceIn(half, desktop - half)
     }
 
     fun toDesktop(p: Offset) = Offset(
