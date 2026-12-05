@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -106,10 +109,15 @@ fun DesktopScreen(desktop: DesktopController, onDisconnect: () -> Unit) {
     // The desktop always takes the whole screen; the keys, the soft keyboard
     // and the toolbar float over it, so none of them resizes the remote
     // desktop. Zoom and pan reach what they cover.
+    var keyBarHeight by remember { mutableIntStateOf(0) }
+    val ime = WindowInsets.ime.getBottom(LocalDensity.current)
+    val obscured = if (ime > 0) ime + (if (showKeys) keyBarHeight else 0) else 0
+
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         DesktopCanvas(
             desktop,
             scrollMode,
+            obscuredBottom = obscured,
             onKeyboard = showKeyboard,
             onEdgeSwipe = { toolbar = true },
             modifier = Modifier.fillMaxSize(),
@@ -117,6 +125,7 @@ fun DesktopScreen(desktop: DesktopController, onDisconnect: () -> Unit) {
         if (showKeys) {
             // Safe drawing includes the soft keyboard: the keys ride on top of it.
             Box(Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing)) {
+                Box(Modifier.onSizeChanged { keyBarHeight = it.height }) {
                 KeyBar(
                     desktop = desktop,
                     moreKeys = moreKeys,
@@ -126,6 +135,7 @@ fun DesktopScreen(desktop: DesktopController, onDisconnect: () -> Unit) {
                     onMoreKeys = { moreKeys = !moreKeys },
                     onTerminal = { terminal = !terminal },
                 )
+                }
             }
         }
 

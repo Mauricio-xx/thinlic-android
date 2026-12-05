@@ -53,7 +53,18 @@ import androidx.compose.runtime.withFrameMillis
  * the cover screen and the inner screen; this turns it into screen geometry
  * for whatever size the view has right now.
  */
-class ViewGeometry(val view: IntSize, val desktopW: Int, val desktopH: Int, viewport: Viewport) {
+class ViewGeometry(
+    val view: IntSize,
+    val desktopW: Int,
+    val desktopH: Int,
+    viewport: Viewport,
+    /** Pixels along the bottom hidden by the soft keyboard and the keys above it. */
+    obscuredBottom: Int = 0,
+) {
+    /** The part of the view the desktop can be seen in, and its vertical middle. */
+    private val visibleH: Int = (view.height - obscuredBottom).coerceAtLeast(1)
+    private val midY: Float = visibleH / 2f
+
     /** The whole desktop visible: the furthest out it makes sense to zoom. */
     val fitScale: Float = if (desktopW <= 0 || desktopH <= 0 || view.width <= 0) 1f
     else minOf(view.width / desktopW.toFloat(), view.height / desktopH.toFloat())
@@ -64,7 +75,7 @@ class ViewGeometry(val view: IntSize, val desktopW: Int, val desktopH: Int, view
 
     val scale: Float = (viewport.scale ?: fitScale).coerceIn(minScale, maxScale)
     val centerX: Float = clampCenter(viewport.centerX, desktopW, view.width)
-    val centerY: Float = clampCenter(viewport.centerY, desktopH, view.height)
+    val centerY: Float = clampCenter(viewport.centerY, desktopH, visibleH)
 
     /**
      * Keeps every edge of the desktop reachable. Zoomed out below the view,
@@ -78,15 +89,15 @@ class ViewGeometry(val view: IntSize, val desktopW: Int, val desktopH: Int, view
 
     fun toDesktop(p: Offset) = Offset(
         centerX + (p.x - view.width / 2f) / scale,
-        centerY + (p.y - view.height / 2f) / scale,
+        centerY + (p.y - midY) / scale,
     )
 
     /** Where the desktop lands on screen. */
     fun destination() = RectF(
         view.width / 2f - centerX * scale,
-        view.height / 2f - centerY * scale,
+        midY - centerY * scale,
         view.width / 2f + (desktopW - centerX) * scale,
-        view.height / 2f + (desktopH - centerY) * scale,
+        midY + (desktopH - centerY) * scale,
     )
 
     fun viewport(): Viewport = Viewport(scaleOrNull(), centerX, centerY)
@@ -100,7 +111,7 @@ class ViewGeometry(val view: IntSize, val desktopW: Int, val desktopH: Int, view
         return Viewport(
             nullIfFit(newScale),
             anchor.x - (focus.x + pan.x - view.width / 2f) / newScale + pan.x / newScale,
-            anchor.y - (focus.y + pan.y - view.height / 2f) / newScale + pan.y / newScale,
+            anchor.y - (focus.y + pan.y - midY) / newScale + pan.y / newScale,
         )
     }
 
@@ -128,6 +139,8 @@ class ViewGeometry(val view: IntSize, val desktopW: Int, val desktopH: Int, view
 fun DesktopCanvas(
     desktop: DesktopController,
     scrollMode: Boolean,
+    /** Pixels along the bottom covered by the soft keyboard and the keys on it. */
+    obscuredBottom: Int,
     onKeyboard: () -> Unit,
     onEdgeSwipe: () -> Unit,
     modifier: Modifier = Modifier,
@@ -140,7 +153,7 @@ fun DesktopCanvas(
     val config = LocalViewConfiguration.current
     val context = LocalContext.current
 
-    val geometry = ViewGeometry(viewSize, size.first ?: 0, size.second ?: 0, viewport)
+    val geometry = ViewGeometry(viewSize, size.first ?: 0, size.second ?: 0, viewport, obscuredBottom)
     val currentGeometry by rememberUpdatedState(geometry)
     val currentScrollMode by rememberUpdatedState(scrollMode)
     val currentOnKeyboard by rememberUpdatedState(onKeyboard)
@@ -172,6 +185,17 @@ fun DesktopCanvas(
 
     val scope = rememberCoroutineScope()
     var glide by remember { mutableStateOf<Job?>(null) }
+
+    // When the soft keyboard opens, lift the desktop by the height it covers,
+    // as AVNC does, so what was at the bottom stays in sight; it settles back
+    // when the keyboard closes. Zoom is untouched.
+    var lastObscured by remember { mutableStateOf(obscuredBottom) }
+    LaunchedEffect(obscuredBottom) {
+        val delta = obscuredBottom - lastObscured
+        lastObscured = obscuredBottom
+        // Half comes from the visible middle moving up; the pan adds the rest.
+        if (delta != 0) desktop.setViewport(currentGeometry.panned(0f, -delta / 2f))
+    }
 
     val paint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
     val source = remember { Rect() }
