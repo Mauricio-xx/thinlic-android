@@ -1,6 +1,9 @@
 package cl.mont.thinlic.app.ui
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,15 +30,18 @@ fun AppRoot(app: ThinlicApplication) {
         return
     }
 
-    ServersScreen(
-        store = app.profiles,
-        profiles = profiles,
-        onConnect = { profile ->
-            val saved = app.profiles.password(profile)
-            if (saved != null) app.sessions.connect(profile, saved, savePassword = false)
-            else askingPasswordFor = profile.id
-        },
-    )
+    // The theme's surface behind every pane: the window itself is dark.
+    Surface(Modifier.fillMaxSize()) {
+        ServersScreen(
+            store = app.profiles,
+            profiles = profiles,
+            onConnect = { profile ->
+                val saved = app.profiles.password(profile)
+                if (saved != null) app.sessions.connect(profile, saved, savePassword = false)
+                else askingPasswordFor = profile.id
+            },
+        )
+    }
 
     askingPasswordFor?.let { id ->
         val profile = profiles.firstOrNull { it.id == id }
