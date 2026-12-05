@@ -41,6 +41,35 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
+/**
+ * Fitting the remote desktop to this screen.
+ *
+ * @property scale screen pixels per remote pixel. Native pixels would make a
+ *   desktop's text unreadably small on a phone, so it starts from the screen
+ *   density.
+ * @property supported the server has shown it can resize (ExtendedDesktopSize).
+ * @property refused the server said no to the last request.
+ */
+data class FitState(
+    val enabled: Boolean = true,
+    val scale: Float = 2f,
+    val supported: Boolean = false,
+    val refused: Boolean = false,
+) {
+    /** The remote size for a view, kept even and within what X servers accept. */
+    fun remoteSize(viewWidth: Int, viewHeight: Int): Pair<Int, Int> {
+        fun dim(px: Int) = ((px / scale).toInt() and 1.inv()).coerceIn(320, 4096)
+        return dim(viewWidth) to dim(viewHeight)
+    }
+
+    companion object {
+        val SCALES = listOf(1f, 1.5f, 2f, 2.5f, 3f)
+
+        /** About 0.8 of the density, so remote text lands near phone text size. */
+        fun defaultScale(density: Float): Float = SCALES.minBy { kotlin.math.abs(it - density * 0.8f) }
+    }
+}
+
 /** Quality as the UI shows it: what was chosen, what is in force, what was measured. */
 data class QualityState(
     /** Null when the advanced panel's settings match no preset. */
@@ -104,6 +133,15 @@ class DesktopController(
     )
     val quality: StateFlow<QualityState> = _quality.asStateFlow()
 
+    private val _fit = MutableStateFlow(FitState())
+    /** Whether, and at what scale, the remote desktop follows this screen's size. */
+    val fit: StateFlow<FitState> = _fit.asStateFlow()
+
+    /** The canvas size in screen pixels, as last reported by the UI. */
+    @Volatile private var viewSize: Pair<Int, Int>? = null
+    private var resizeJob: Job? = null
+    @Volatile private var lastRequested: Pair<Int, Int>? = null
+
     private val running = CompletableDeferred<Unit>()
     private val ended = CompletableDeferred<String>()
     private var connection: RfbConnection? = null
@@ -118,6 +156,7 @@ class DesktopController(
     private var lastRequestAt = 0L
 
     init {
+        _fit.value = FitState(scale = FitState.defaultScale(context.resources.displayMetrics.density))
         loop = scope.launch(Dispatchers.IO) { run() }
     }
 
@@ -161,7 +200,13 @@ class DesktopController(
                 metered.startMeasuring()
                 when (val event = rfbSession.next(metered)) {
                     is RFBServerEvent.Updated -> {
-                        if (event.rects.isEmpty()) continue
+                        if (event.rects.isEmpty()) {
+                            if (!_fit.value.supported && rfbSession.screens.isNotEmpty()) {
+                                _fit.value = _fit.value.copy(supported = true)
+                                requestFitSoon(0)
+                            }
+                            continue
+                        }
                         val fb = rfbSession.framebuffer
                         val bmp = bitmap ?: continue
                         for (r in event.rects) {
@@ -169,14 +214,28 @@ class DesktopController(
                         }
                         _frame.value++
                         measure(event.wireBytes, metered.elapsedMs())
+                        // The first update tells whether the server can resize.
+                        if (!_fit.value.supported && rfbSession.screens.isNotEmpty()) {
+                            _fit.value = _fit.value.copy(supported = true)
+                            requestFitSoon(0)
+                        }
                     }
-                    is RFBServerEvent.Resized -> setSize(event.width, event.height)
+                    is RFBServerEvent.Resized -> {
+                        setSize(event.width, event.height)
+                        // A new size: show all of it, filling the screen.
+                        _viewport.value = Viewport(null, event.width / 2f, event.height / 2f)
+                        requestFitSoon()
+                    }
+                    is RFBServerEvent.ResizeRefused -> {
+                        Log.w(TAG, "server refused resize, status ${event.status}")
+                        _fit.value = _fit.value.copy(refused = true)
+                    }
                     is RFBServerEvent.Clipboard -> remoteCopied(event.text)
                     RFBServerEvent.Bell -> Unit
                 }
             }
         } catch (e: CancellationException) {
-            ended.complete("Desconectado.")
+            ended.complete("Disconnected.")
         } catch (e: Throwable) {
             Log.w(TAG, "desktop ended", e)
             ended.complete(SessionManager.describe(e))
@@ -243,6 +302,52 @@ class DesktopController(
         jpegQuality = s.jpegQuality.takeIf { s.colorDepth == ColorDepth.Full },
         compressionLevel = s.compressionLevel,
     )
+
+    // MARK: - Remote resolution
+
+    /** The canvas changed size: unfolding, folding, rotating, split screen. */
+    fun onViewSize(width: Int, height: Int) {
+        if (width <= 0 || height <= 0) return
+        viewSize = width to height
+        lastRequested = null
+        requestFitSoon()
+    }
+
+    fun setFit(enabled: Boolean) {
+        _fit.value = _fit.value.copy(enabled = enabled, refused = false)
+        lastRequested = null
+        requestFitSoon(0)
+    }
+
+    fun setFitScale(scale: Float) {
+        _fit.value = _fit.value.copy(scale = scale, refused = false)
+        lastRequested = null
+        requestFitSoon(0)
+    }
+
+    /**
+     * Asks the server for a desktop the size of the canvas, divided by the
+     * chosen scale. Debounced: a fold animates through many sizes, and each
+     * resize makes the remote desktop relayout its windows.
+     */
+    private fun requestFitSoon(delayMs: Long = 400) {
+        resizeJob?.cancel()
+        resizeJob = scope.launch(Dispatchers.IO) {
+            delay(delayMs)
+            val fit = _fit.value
+            val (vw, vh) = viewSize ?: return@launch
+            if (!fit.enabled || !fit.supported) return@launch
+            val (w, h) = fit.remoteSize(vw, vh)
+            val (cw, ch) = _size.value
+            // Never ask twice for the same size: a server that rounds it
+            // would otherwise be asked again on every resize it sends.
+            if ((w == cw && h == ch) || (w to h) == lastRequested) return@launch
+            lastRequested = w to h
+            val message = session?.desktopSizeRequest(w, h) ?: return@launch
+            Log.i(TAG, "asking for a ${w}x$h desktop for a ${vw}x$vh view")
+            send(message)
+        }
+    }
 
     // MARK: - Viewport
 
@@ -382,7 +487,7 @@ class DesktopController(
         // Give the releases a moment to go out, but no more: on a stalled
         // link the write never finishes, and closing must still close.
         withTimeoutOrNull(1000) { while (!outbox.isEmpty) delay(50) }
-        ended.complete("Desconectado.")
+        ended.complete("Disconnected.")
         loop?.cancel()
         connection?.close()
         session?.close()

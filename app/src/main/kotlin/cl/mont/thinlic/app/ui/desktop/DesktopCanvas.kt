@@ -130,7 +130,11 @@ fun DesktopCanvas(desktop: DesktopController, scrollMode: Boolean, modifier: Mod
     // After a fold or unfold the same desktop point stays centred; only a
     // zoom that no longer makes sense (smaller than fitting) is dropped.
     LaunchedEffect(viewSize) {
-        if (viewSize != IntSize.Zero) desktop.setViewport(currentGeometry.viewport())
+        if (viewSize != IntSize.Zero) {
+            desktop.setViewport(currentGeometry.viewport())
+            // And the remote desktop follows the new shape, when fitting is on.
+            desktop.onViewSize(viewSize.width, viewSize.height)
+        }
     }
 
     val paint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }

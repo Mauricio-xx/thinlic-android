@@ -24,9 +24,53 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import cl.mont.thinlic.app.session.DesktopController
+import cl.mont.thinlic.app.session.FitState
 import cl.mont.thinlic.transport.quality.ColorDepth
 import cl.mont.thinlic.transport.quality.QualityPreset
 import kotlin.math.roundToInt
+
+/**
+ * Whether the remote desktop takes this screen's size, and how large its
+ * contents look. Applies at once; folding or unfolding re-fits it.
+ */
+@Composable
+fun ResolutionPanel(desktop: DesktopController, modifier: Modifier = Modifier) {
+    val fit by desktop.fit.collectAsState()
+    val size by desktop.desktopSize.collectAsState()
+
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Fit desktop to screen", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    when {
+                        !fit.supported -> "This server cannot change its resolution."
+                        fit.refused -> "The server refused the last size."
+                        else -> "Remote desktop: ${size.first ?: "?"} × ${size.second ?: "?"}"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Switch(checked = fit.enabled, onCheckedChange = desktop::setFit, enabled = fit.supported)
+        }
+        if (fit.enabled && fit.supported) {
+            Text("Scale", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FitState.SCALES.forEach { scale ->
+                    FilterChip(
+                        selected = fit.scale == scale,
+                        onClick = { desktop.setFitScale(scale) },
+                        label = { Text("${(scale * 100).roundToInt()}%") },
+                    )
+                }
+            }
+            Text(
+                "Larger scale: bigger text, less room on the desktop.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
 
 /**
  * Image quality for the link at hand. Changes apply to the running session at
@@ -38,7 +82,7 @@ fun QualityPanel(desktop: DesktopController, modifier: Modifier = Modifier) {
     var advanced by rememberSaveable { mutableStateOf(false) }
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Calidad de imagen", style = MaterialTheme.typography.titleSmall)
+        Text("Image quality", style = MaterialTheme.typography.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             QualityPreset.entries.forEach { preset ->
                 FilterChip(
@@ -50,23 +94,23 @@ fun QualityPanel(desktop: DesktopController, modifier: Modifier = Modifier) {
         }
         Text(status(q.preset, q.autoStep, q.throughputKbps), style = MaterialTheme.typography.bodySmall)
 
-        TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Ocultar ajustes" else "Ajustes avanzados") }
+        TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Hide advanced settings" else "Advanced settings") }
         if (!advanced) return@Column
 
         val s = q.effective
-        Text("Colores", style = MaterialTheme.typography.labelLarge)
+        Text("Colours", style = MaterialTheme.typography.labelLarge)
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             ColorDepth.entries.forEachIndexed { i, depth ->
                 SegmentedButton(
                     selected = s.colorDepth == depth,
                     onClick = { desktop.setCustom(s.copy(colorDepth = depth)) },
                     shape = SegmentedButtonDefaults.itemShape(i, ColorDepth.entries.size),
-                ) { Text(depth.bitsPerPixel.let { if (it == 32) "24 bits" else "$it bits" }) }
+                ) { Text(if (depth.bitsPerPixel == 32) "24-bit" else "${depth.bitsPerPixel}-bit") }
             }
         }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("JPEG (con pérdida)", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+            Text("JPEG (lossy)", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
             Switch(
                 checked = s.jpegQuality != null,
                 onCheckedChange = { on -> desktop.setCustom(s.copy(jpegQuality = if (on) 6 else null)) },
@@ -75,20 +119,20 @@ fun QualityPanel(desktop: DesktopController, modifier: Modifier = Modifier) {
         }
         val jpeg = s.jpegQuality
         if (jpeg != null && s.colorDepth == ColorDepth.Full) {
-            LabeledSlider("Calidad JPEG", jpeg, 0..9) { desktop.setCustom(s.copy(jpegQuality = it)) }
+            LabeledSlider("JPEG quality", jpeg, 0..9) { desktop.setCustom(s.copy(jpegQuality = it)) }
         }
         if (s.colorDepth != ColorDepth.Full) {
-            Text("JPEG solo se usa con 24 bits de color.", style = MaterialTheme.typography.bodySmall)
+            Text("JPEG is only used with 24-bit colour.", style = MaterialTheme.typography.bodySmall)
         }
-        LabeledSlider("Compresión", s.compressionLevel, 0..9) { desktop.setCustom(s.copy(compressionLevel = it)) }
+        LabeledSlider("Compression", s.compressionLevel, 0..9) { desktop.setCustom(s.copy(compressionLevel = it)) }
 
-        Text("Cuadros por segundo", style = MaterialTheme.typography.labelLarge)
+        Text("Frames per second", style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(null, 60, 30, 15, 10, 5).forEach { fps ->
                 FilterChip(
                     selected = s.maxFps == fps,
                     onClick = { desktop.setCustom(s.copy(maxFps = fps)) },
-                    label = { Text(fps?.toString() ?: "Sin límite") },
+                    label = { Text(fps?.toString() ?: "Unlimited") },
                 )
             }
         }
@@ -115,8 +159,8 @@ private fun status(preset: QualityPreset?, step: QualityPreset?, kbps: Double?):
     val speed = kbps?.let { if (it >= 1000) "%.1f Mbit/s".format(it / 1000) else "${it.roundToInt()} kbit/s" }
     return when {
         preset == QualityPreset.Auto && step != null ->
-            "Auto eligió «${step.label}»" + (speed?.let { " · enlace medido: $it" } ?: " · midiendo el enlace…")
-        preset == null -> "Personalizado" + (speed?.let { " · $it" } ?: "")
-        else -> speed?.let { "Enlace medido: $it" } ?: "Midiendo el enlace…"
+            "Auto chose “${step.label}”" + (speed?.let { " · measured link: $it" } ?: " · measuring the link…")
+        preset == null -> "Custom" + (speed?.let { " · $it" } ?: "")
+        else -> speed?.let { "Measured link: $it" } ?: "Measuring the link…"
     }
 }
