@@ -1,0 +1,122 @@
+package cl.mont.thinlic.app.ui.desktop
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import cl.mont.thinlic.app.session.DesktopController
+import cl.mont.thinlic.transport.quality.ColorDepth
+import cl.mont.thinlic.transport.quality.QualityPreset
+import kotlin.math.roundToInt
+
+/**
+ * Image quality for the link at hand. Changes apply to the running session at
+ * the next screen update, without reconnecting.
+ */
+@Composable
+fun QualityPanel(desktop: DesktopController, modifier: Modifier = Modifier) {
+    val q by desktop.quality.collectAsState()
+    var advanced by rememberSaveable { mutableStateOf(false) }
+
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Calidad de imagen", style = MaterialTheme.typography.titleSmall)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            QualityPreset.entries.forEach { preset ->
+                FilterChip(
+                    selected = q.preset == preset,
+                    onClick = { desktop.setPreset(preset) },
+                    label = { Text(preset.label) },
+                )
+            }
+        }
+        Text(status(q.preset, q.autoStep, q.throughputKbps), style = MaterialTheme.typography.bodySmall)
+
+        TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Ocultar ajustes" else "Ajustes avanzados") }
+        if (!advanced) return@Column
+
+        val s = q.effective
+        Text("Colores", style = MaterialTheme.typography.labelLarge)
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            ColorDepth.entries.forEachIndexed { i, depth ->
+                SegmentedButton(
+                    selected = s.colorDepth == depth,
+                    onClick = { desktop.setCustom(s.copy(colorDepth = depth)) },
+                    shape = SegmentedButtonDefaults.itemShape(i, ColorDepth.entries.size),
+                ) { Text(depth.bitsPerPixel.let { if (it == 32) "24 bits" else "$it bits" }) }
+            }
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("JPEG (con pérdida)", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+            Switch(
+                checked = s.jpegQuality != null,
+                onCheckedChange = { on -> desktop.setCustom(s.copy(jpegQuality = if (on) 6 else null)) },
+                enabled = s.colorDepth == ColorDepth.Full,
+            )
+        }
+        val jpeg = s.jpegQuality
+        if (jpeg != null && s.colorDepth == ColorDepth.Full) {
+            LabeledSlider("Calidad JPEG", jpeg, 0..9) { desktop.setCustom(s.copy(jpegQuality = it)) }
+        }
+        if (s.colorDepth != ColorDepth.Full) {
+            Text("JPEG solo se usa con 24 bits de color.", style = MaterialTheme.typography.bodySmall)
+        }
+        LabeledSlider("Compresión", s.compressionLevel, 0..9) { desktop.setCustom(s.copy(compressionLevel = it)) }
+
+        Text("Cuadros por segundo", style = MaterialTheme.typography.labelLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(null, 60, 30, 15, 10, 5).forEach { fps ->
+                FilterChip(
+                    selected = s.maxFps == fps,
+                    onClick = { desktop.setCustom(s.copy(maxFps = fps)) },
+                    label = { Text(fps?.toString() ?: "Sin límite") },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LabeledSlider(label: String, value: Int, range: IntRange, onChange: (Int) -> Unit) {
+    var dragging by rememberSaveable(value) { mutableStateOf(value.toFloat()) }
+    Column {
+        Text("$label: ${dragging.roundToInt()}", style = MaterialTheme.typography.labelLarge)
+        Slider(
+            value = dragging,
+            onValueChange = { dragging = it },
+            // Applied on release, so the server is not flooded mid-drag.
+            onValueChangeFinished = { onChange(dragging.roundToInt()) },
+            valueRange = range.first.toFloat()..range.last.toFloat(),
+            steps = range.last - range.first - 1,
+        )
+    }
+}
+
+private fun status(preset: QualityPreset?, step: QualityPreset?, kbps: Double?): String {
+    val speed = kbps?.let { if (it >= 1000) "%.1f Mbit/s".format(it / 1000) else "${it.roundToInt()} kbit/s" }
+    return when {
+        preset == QualityPreset.Auto && step != null ->
+            "Auto eligió «${step.label}»" + (speed?.let { " · enlace medido: $it" } ?: " · midiendo el enlace…")
+        preset == null -> "Personalizado" + (speed?.let { " · $it" } ?: "")
+        else -> speed?.let { "Enlace medido: $it" } ?: "Midiendo el enlace…"
+    }
+}
