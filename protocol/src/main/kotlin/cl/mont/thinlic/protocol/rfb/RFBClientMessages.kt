@@ -24,6 +24,10 @@ value class PointerButtons(val rawValue: Int) {
         val RIGHT = PointerButtons(1 shl 2)
         val WHEEL_UP = PointerButtons(1 shl 3)
         val WHEEL_DOWN = PointerButtons(1 shl 4)
+
+        /** Buttons 6 and 7, the horizontal wheel, as X numbers them. */
+        val WHEEL_LEFT = PointerButtons(1 shl 5)
+        val WHEEL_RIGHT = PointerButtons(1 shl 6)
     }
 }
 

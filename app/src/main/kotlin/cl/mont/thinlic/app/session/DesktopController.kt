@@ -424,6 +424,12 @@ class DesktopController(
         pointer(x, y, PointerButtons.NONE)
     }
 
+    /** One notch of a horizontal wheel or tilt, at a desktop point. */
+    fun scrollSideways(x: Float, y: Float, left: Boolean) {
+        pointer(x, y, if (left) PointerButtons.WHEEL_LEFT else PointerButtons.WHEEL_RIGHT)
+        pointer(x, y, PointerButtons.NONE)
+    }
+
     /** One notch where the pointer already is, for the scroll strip. */
     fun scroll(up: Boolean) = scroll(pointerX.toFloat(), pointerY.toFloat(), up)
 

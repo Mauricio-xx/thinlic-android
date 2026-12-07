@@ -447,6 +447,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.mouseInp
     geometry: () -> ViewGeometry,
 ) = awaitPointerEventScope {
     var wheel = 0f
+    var sideways = 0f
     while (true) {
         val event = awaitPointerEvent()
         val change = event.changes.firstOrNull { it.type == PointerType.Mouse } ?: continue
@@ -454,10 +455,16 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.mouseInp
         val d = geometry().toDesktop(change.position)
         when (event.type) {
             PointerEventType.Scroll -> {
+                // Fractions (touchpads, smooth wheels) add up to whole notches.
                 wheel += change.scrollDelta.y
                 while (abs(wheel) >= 1f) {
                     desktop.scroll(d.x, d.y, up = wheel < 0)
                     wheel -= if (wheel < 0) -1f else 1f
+                }
+                sideways += change.scrollDelta.x
+                while (abs(sideways) >= 1f) {
+                    desktop.scrollSideways(d.x, d.y, left = sideways < 0)
+                    sideways -= if (sideways < 0) -1f else 1f
                 }
             }
             else -> {
