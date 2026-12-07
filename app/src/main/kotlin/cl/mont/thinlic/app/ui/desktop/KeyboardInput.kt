@@ -14,8 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -33,8 +33,8 @@ import cl.mont.thinlic.protocol.input.Keysym
 private const val SENTINEL = "  "
 
 /**
- * An invisible text field that turns the soft keyboard into remote key events,
- * and catches a hardware keyboard's real presses and releases.
+ * An invisible text field that turns the soft keyboard into remote key events.
+ * A hardware keyboard's keys are taken before they reach it, by [HardwareKeys].
  *
  * The soft keyboard speaks text, not keys, so each change is diffed against
  * the sentinel: characters removed are backspaces, characters added are typed.
@@ -42,9 +42,6 @@ private const val SENTINEL = "  "
 @Composable
 fun KeyboardInput(desktop: DesktopController, focusRequester: FocusRequester) {
     var value by remember { mutableStateOf(TextFieldValue(SENTINEL, TextRange(SENTINEL.length))) }
-    // Hardware keys pressed, by key code, so the release sends the same keysym
-    // even if Shift was let go in between.
-    val held = remember { mutableMapOf<Int, Int>() }
 
     BasicTextField(
         value = value,
@@ -67,30 +64,42 @@ fun KeyboardInput(desktop: DesktopController, focusRequester: FocusRequester) {
         modifier = Modifier
             .size(1.dp)
             .alpha(0f)
-            .focusRequester(focusRequester)
-            .onPreviewKeyEvent { event ->
-                val native = event.nativeKeyEvent
-                // Soft keyboards also send some key events; their text comes
-                // through onValueChange, so only physical keyboards are taken here.
-                if (native.device?.isVirtual != false || native.source and InputDevice.SOURCE_KEYBOARD == 0) {
-                    return@onPreviewKeyEvent false
-                }
-                when (event.type) {
-                    KeyEventType.KeyDown -> {
-                        val keysym = keysymFor(native) ?: return@onPreviewKeyEvent false
-                        if (native.repeatCount == 0) held[native.keyCode] = keysym
-                        desktop.rawKey(keysym, down = true)
-                        true
-                    }
-                    KeyEventType.KeyUp -> {
-                        val keysym = held.remove(native.keyCode) ?: keysymFor(native) ?: return@onPreviewKeyEvent false
-                        desktop.rawKey(keysym, down = false)
-                        true
-                    }
-                    else -> false
-                }
-            },
+            .focusRequester(focusRequester),
     )
+}
+
+/**
+ * A hardware keyboard's real presses and releases, sent as they are, so
+ * modifiers and shortcuts reach the desktop as from a PC keyboard.
+ */
+class HardwareKeys(private val desktop: DesktopController) {
+    /**
+     * Keys pressed, by key code, so the release sends the same keysym even if
+     * Shift was let go in between.
+     */
+    private val held = mutableMapOf<Int, Int>()
+
+    /** True if the event was taken for the desktop. */
+    fun onKeyEvent(event: KeyEvent): Boolean {
+        val native = event.nativeKeyEvent
+        // Soft keyboards also send some key events; their text comes through
+        // the text field, so only physical keyboards are taken here.
+        if (native.device?.isVirtual != false || native.source and InputDevice.SOURCE_KEYBOARD == 0) return false
+        return when (event.type) {
+            KeyEventType.KeyDown -> {
+                val keysym = keysymFor(native) ?: return false
+                if (native.repeatCount == 0) held[native.keyCode] = keysym
+                desktop.rawKey(keysym, down = true)
+                true
+            }
+            KeyEventType.KeyUp -> {
+                val keysym = held.remove(native.keyCode) ?: keysymFor(native) ?: return false
+                desktop.rawKey(keysym, down = false)
+                true
+            }
+            else -> false
+        }
+    }
 }
 
 /** An X11 keysym for a hardware key, or null to let Android handle it. */

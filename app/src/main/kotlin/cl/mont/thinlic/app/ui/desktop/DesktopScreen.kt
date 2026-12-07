@@ -2,6 +2,15 @@ package cl.mont.thinlic.app.ui.desktop
 
 import android.app.Activity
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.Mouse
+import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -86,12 +95,17 @@ import cl.mont.thinlic.app.session.DesktopController
 fun DesktopScreen(desktop: DesktopController, onDisconnect: () -> Unit) {
     var scrollMode by rememberSaveable { mutableStateOf(false) }
     var terminal by rememberSaveable { mutableStateOf(false) }
+    var inputMode by rememberSaveable { mutableStateOf(InputMode.Touch) }
     var showKeys by rememberSaveable { mutableStateOf(true) }
     var moreKeys by rememberSaveable { mutableStateOf(false) }
     var toolbar by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var confirmClose by rememberSaveable { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
+    val hardwareKeys = remember(desktop) { HardwareKeys(desktop) }
+    val captureKeys = remember { FocusRequester() }
+    // With a physical keyboard the key bar only gets in the way.
+    val keysVisible = showKeys && inputMode != InputMode.MouseKeyboard
     val keyboard = LocalSoftwareKeyboardController.current
     val showKeyboard: () -> Unit = {
         focus.requestFocus()
@@ -111,19 +125,34 @@ fun DesktopScreen(desktop: DesktopController, onDisconnect: () -> Unit) {
     // desktop. Zoom and pan reach what they cover.
     var keyBarHeight by remember { mutableIntStateOf(0) }
     val ime = WindowInsets.ime.getBottom(LocalDensity.current)
-    val obscured = if (ime > 0) ime + (if (showKeys) keyBarHeight else 0) else 0
+    val obscured = if (ime > 0) ime + (if (keysVisible) keyBarHeight else 0) else 0
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    // A physical keyboard's keys are taken here, before whatever has focus.
+    // Normally that is the soft keyboard's field; with a mouse and keyboard
+    // the screen itself takes focus, so keys work without the soft keyboard.
+    LaunchedEffect(inputMode) {
+        if (inputMode == InputMode.MouseKeyboard) captureKeys.requestFocus()
+    }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .onPreviewKeyEvent(hardwareKeys::onKeyEvent)
+            .then(
+                if (inputMode == InputMode.MouseKeyboard) Modifier.focusRequester(captureKeys).focusable()
+                else Modifier,
+            ),
+    ) {
         DesktopCanvas(
             desktop,
             scrollMode,
             obscuredBottom = obscured,
-            overlayBottom = if (ime == 0 && showKeys) keyBarHeight else 0,
+            overlayBottom = if (ime == 0 && keysVisible) keyBarHeight else 0,
             onKeyboard = showKeyboard,
             onEdgeSwipe = { toolbar = true },
             modifier = Modifier.fillMaxSize(),
         )
-        if (showKeys) {
+        if (keysVisible) {
             // Safe drawing includes the soft keyboard: the keys ride on top of it.
             Box(Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing)) {
                 Box(Modifier.onSizeChanged { keyBarHeight = it.height }) {
@@ -161,6 +190,10 @@ fun DesktopScreen(desktop: DesktopController, onDisconnect: () -> Unit) {
                     .verticalScroll(rememberScrollState())
                     .padding(vertical = 8.dp),
             ) {
+                InputMode.entries.forEach { mode ->
+                    ToolButton(mode.icon, mode.label, checked = inputMode == mode) { fromToolbar { inputMode = mode } }
+                }
+                Spacer(Modifier.height(8.dp))
                 ToolButton(Icons.Default.Keyboard, "Keyboard") { fromToolbar(showKeyboard) }
                 ToolButton(Icons.Default.KeyboardCommandKey, "Key bar", checked = showKeys) {
                     fromToolbar { showKeys = !showKeys; moreKeys = false }
@@ -199,6 +232,17 @@ fun DesktopScreen(desktop: DesktopController, onDisconnect: () -> Unit) {
             dismissButton = { TextButton(onClick = { confirmClose = false }) { Text("Stay") } },
         )
     }
+}
+
+/** What the desktop is driven with. Touch suits fingers alone. */
+enum class InputMode(val icon: ImageVector, val label: String) {
+    Touch(Icons.Default.TouchApp, "Touch"),
+
+    /** A physical mouse: one pointer, the remote one. */
+    Mouse(Icons.Default.Mouse, "Mouse"),
+
+    /** A physical mouse and keyboard: keys go straight to the desktop, without the key bar. */
+    MouseKeyboard(Icons.Default.Computer, "Mouse and keyboard"),
 }
 
 /** A flat toolbar icon; a toggled one shows in the accent colour. */
