@@ -12,6 +12,7 @@ import cl.mont.thinlic.protocol.input.Keysym
 import cl.mont.thinlic.protocol.input.ModifierLatch
 import cl.mont.thinlic.protocol.input.StickyModifiers
 import cl.mont.thinlic.protocol.rfb.DecodedImage
+import cl.mont.thinlic.protocol.rfb.Encoding
 import cl.mont.thinlic.protocol.rfb.JpegDecoder
 import cl.mont.thinlic.protocol.rfb.PixelFormat
 import cl.mont.thinlic.protocol.rfb.PointerButtons
@@ -114,6 +115,17 @@ class DesktopController(
     @Volatile var bitmap: Bitmap? = null
         private set
 
+    /** The pointer's shape, drawn by this app; null while hidden or not yet sent. */
+    class CursorImage(val bitmap: Bitmap, val hotX: Int, val hotY: Int)
+
+    private val _cursor = MutableStateFlow<CursorImage?>(null)
+    val cursor: StateFlow<CursorImage?> = _cursor.asStateFlow()
+
+    private val _pointer = MutableStateFlow(0 to 0)
+
+    /** Where the remote pointer is, in desktop pixels, as last sent. */
+    val pointer: StateFlow<Pair<Int, Int>> = _pointer.asStateFlow()
+
     private val _size = MutableStateFlow(info.width to info.height)
     val desktopSize: StateFlow<Pair<Int?, Int?>> = _size.asStateFlow()
 
@@ -200,6 +212,10 @@ class DesktopController(
                 metered.startMeasuring()
                 when (val event = rfbSession.next(metered)) {
                     is RFBServerEvent.Updated -> {
+                        event.cursor?.let { c ->
+                            _cursor.value = if (c.pixels.isEmpty()) null
+                            else CursorImage(Bitmap.createBitmap(c.pixels, c.width, c.height, Bitmap.Config.ARGB_8888), c.hotX, c.hotY)
+                        }
                         if (event.rects.isEmpty()) {
                             if (!_fit.value.supported && rfbSession.screens.isNotEmpty()) {
                                 _fit.value = _fit.value.copy(supported = true)
@@ -301,7 +317,8 @@ class DesktopController(
         // JPEG needs full colour; the server ignores it otherwise.
         jpegQuality = s.jpegQuality.takeIf { s.colorDepth == ColorDepth.Full },
         compressionLevel = s.compressionLevel,
-    )
+        // The pointer is drawn here, where it keeps up with the finger or mouse.
+    ) + Encoding.CURSOR.value
 
     // MARK: - Remote resolution
 
@@ -383,6 +400,7 @@ class DesktopController(
 
     private fun pointer(x: Float, y: Float, newButtons: PointerButtons) {
         pointerX = clampX(x); pointerY = clampY(y); buttons = newButtons
+        _pointer.value = pointerX to pointerY
         send(RFBClientMessage.pointerEvent(pointerX, pointerY, newButtons))
     }
 

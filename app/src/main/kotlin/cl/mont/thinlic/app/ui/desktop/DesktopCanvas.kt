@@ -179,6 +179,8 @@ fun DesktopCanvas(
     val frame by desktop.frame.collectAsState()
     val viewport by desktop.viewport.collectAsState()
     val size by desktop.desktopSize.collectAsState()
+    val cursor by desktop.cursor.collectAsState()
+    val pointer by desktop.pointer.collectAsState()
     var viewSize by remember { mutableStateOf(IntSize.Zero) }
     val haptics = LocalHapticFeedback.current
     val config = LocalViewConfiguration.current
@@ -271,6 +273,8 @@ fun DesktopCanvas(
 
     val paint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
     val source = remember { Rect() }
+    val cursorRect = remember { RectF() }
+    val cursorPaint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
 
     Canvas(
         modifier
@@ -316,7 +320,16 @@ fun DesktopCanvas(
         source.set(0, 0, bitmap.width, bitmap.height)
         // Sharp pixels when zoomed in, smoothed when shrunk to fit.
         paint.isFilterBitmap = geometry.scale < 1f
-        drawIntoCanvas { it.nativeCanvas.drawBitmap(bitmap, source, geometry.destination(), paint) }
+        val dest = geometry.destination()
+        drawIntoCanvas { it.nativeCanvas.drawBitmap(bitmap, source, dest, paint) }
+        cursor?.let { c ->
+            // Grows with the desktop, but not to a giant arrow when zoomed far in.
+            val s = geometry.scale.coerceIn(1f, CURSOR_MAX_SCALE)
+            val x = dest.left + (pointer.first + 0.5f) * geometry.scale - c.hotX * s
+            val y = dest.top + (pointer.second + 0.5f) * geometry.scale - c.hotY * s
+            cursorRect.set(x, y, x + c.bitmap.width * s, y + c.bitmap.height * s)
+            drawIntoCanvas { it.nativeCanvas.drawBitmap(c.bitmap, null, cursorRect, cursorPaint) }
+        }
         mark?.let { (at, _) ->
             if (markAlpha > 0f) {
                 val r = MARK_RADIUS.toPx()
@@ -366,6 +379,8 @@ internal fun edgePush(at: Offset, width: Float, bottom: Float, edge: Float): Off
 /** How close to an edge the mouse pans the view, and how fast at the edge itself. */
 private val MOUSE_EDGE = 32.dp
 private const val MOUSE_EDGE_SPEED = 1.5f // screen pixels per millisecond
+
+private const val CURSOR_MAX_SCALE = 2f
 
 private val DOUBLE_TAP_SLOP = 40.dp
 private val MARK_RADIUS = 14.dp
