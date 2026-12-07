@@ -146,6 +146,7 @@ fun DesktopScreen(desktop: DesktopController, onDisconnect: () -> Unit) {
         DesktopCanvas(
             desktop,
             scrollMode,
+            mouseMode = inputMode != InputMode.Touch,
             obscuredBottom = obscured,
             overlayBottom = if (ime == 0 && keysVisible) keyBarHeight else 0,
             onKeyboard = showKeyboard,

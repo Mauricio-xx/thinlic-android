@@ -4,6 +4,9 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.os.SystemClock
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -160,6 +163,8 @@ class ViewGeometry(
 fun DesktopCanvas(
     desktop: DesktopController,
     scrollMode: Boolean,
+    /** A physical mouse drives the desktop: hide Android's pointer. */
+    mouseMode: Boolean,
     /** Pixels along the bottom covered by the soft keyboard and the keys on it. */
     obscuredBottom: Int,
     /** Pixels along the bottom covered by the key bar when the keyboard is closed. */
@@ -175,6 +180,7 @@ fun DesktopCanvas(
     val haptics = LocalHapticFeedback.current
     val config = LocalViewConfiguration.current
     val density = LocalDensity.current
+    val context = LocalContext.current
 
     val geometry = ViewGeometry(viewSize, size.first ?: 0, size.second ?: 0, viewport, obscuredBottom, overlayBottom)
     val currentGeometry by rememberUpdatedState(geometry)
@@ -234,6 +240,10 @@ fun DesktopCanvas(
     }
     val markColor = Color.White
 
+    val hiddenPointer = remember(context) {
+        PointerIcon(android.view.PointerIcon.getSystemIcon(context, android.view.PointerIcon.TYPE_NULL))
+    }
+
     val paint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
     val source = remember { Rect() }
 
@@ -247,6 +257,8 @@ fun DesktopCanvas(
                 val mid = it.size.height / 2f
                 androidx.compose.ui.geometry.Rect(0f, mid - exclusionPx / 2, edgePx, mid + exclusionPx / 2)
             }
+            // The remote desktop draws its own pointer; two would confuse.
+            .then(if (mouseMode) Modifier.pointerHoverIcon(hiddenPointer, overrideDescendants = true) else Modifier)
             .pointerInput(Unit) { mouseInput(desktop) { currentGeometry } }
             .pointerInput(Unit) {
                 touchInput(gestures) { gesture ->
@@ -310,6 +322,7 @@ private suspend fun glide(fling: Gesture.Fling, pan: (Float, Float) -> Unit) {
 }
 
 private const val GLIDE_TIME_CONSTANT_MS = 325f
+
 
 private val DOUBLE_TAP_SLOP = 40.dp
 private val MARK_RADIUS = 14.dp
