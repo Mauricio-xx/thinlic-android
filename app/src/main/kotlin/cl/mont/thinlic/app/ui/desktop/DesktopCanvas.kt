@@ -4,9 +4,12 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.os.SystemClock
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -163,7 +166,7 @@ class ViewGeometry(
 fun DesktopCanvas(
     desktop: DesktopController,
     scrollMode: Boolean,
-    /** A physical mouse drives the desktop: hide Android's pointer. */
+    /** A physical mouse drives the desktop: hide Android's pointer, follow it at the edges. */
     mouseMode: Boolean,
     /** Pixels along the bottom covered by the soft keyboard and the keys on it. */
     obscuredBottom: Int,
@@ -240,6 +243,28 @@ fun DesktopCanvas(
     }
     val markColor = Color.White
 
+    // In mouse mode, holding the pointer against an edge of the view pans
+    // that way, faster the closer it gets, so a zoomed desktop is reachable
+    // without fingers. The remote pointer follows the desktop under it.
+    var mouseAt by remember { mutableStateOf<Offset?>(null) }
+    val followPx = with(density) { MOUSE_EDGE.toPx() }
+    val visibleBottom by rememberUpdatedState(viewSize.height - maxOf(obscuredBottom, overlayBottom).toFloat())
+    LaunchedEffect(mouseMode) {
+        if (!mouseMode) return@LaunchedEffect
+        snapshotFlow { mouseAt?.let { edgePush(it, viewSize.width.toFloat(), visibleBottom, followPx) } }
+            .distinctUntilChanged()
+            .collectLatest { push ->
+                if (push == null) return@collectLatest
+                var last = withFrameMillis { it }
+                while (true) {
+                    val now = withFrameMillis { it }
+                    val step = (now - last) * MOUSE_EDGE_SPEED
+                    last = now
+                    desktop.setViewport(currentGeometry.panned(push.x * step, push.y * step))
+                    mouseAt?.let { currentGeometry.toDesktop(it) }?.let { desktop.move(it.x, it.y) }
+                }
+            }
+    }
     val hiddenPointer = remember(context) {
         PointerIcon(android.view.PointerIcon.getSystemIcon(context, android.view.PointerIcon.TYPE_NULL))
     }
@@ -259,7 +284,7 @@ fun DesktopCanvas(
             }
             // The remote desktop draws its own pointer; two would confuse.
             .then(if (mouseMode) Modifier.pointerHoverIcon(hiddenPointer, overrideDescendants = true) else Modifier)
-            .pointerInput(Unit) { mouseInput(desktop) { currentGeometry } }
+            .pointerInput(Unit) { mouseInput(desktop, { mouseAt = it }) { currentGeometry } }
             .pointerInput(Unit) {
                 touchInput(gestures) { gesture ->
                     when (gesture) {
@@ -323,6 +348,24 @@ private suspend fun glide(fling: Gesture.Fling, pan: (Float, Float) -> Unit) {
 
 private const val GLIDE_TIME_CONSTANT_MS = 325f
 
+/**
+ * Which way, and how hard, a mouse at [at] pushes against the view's edges:
+ * each axis from -1 to 1, null when clear of them. Positive pans towards the
+ * left or top of the desktop, as [ViewGeometry.panned] does.
+ */
+internal fun edgePush(at: Offset, width: Float, bottom: Float, edge: Float): Offset? {
+    fun axis(pos: Float, end: Float) = when {
+        pos < edge -> (edge - pos) / edge
+        pos > end - edge -> -(pos - (end - edge)) / edge
+        else -> 0f
+    }.coerceIn(-1f, 1f)
+    val push = Offset(axis(at.x, width), axis(at.y, bottom))
+    return if (push == Offset.Zero) null else push
+}
+
+/** How close to an edge the mouse pans the view, and how fast at the edge itself. */
+private val MOUSE_EDGE = 32.dp
+private const val MOUSE_EDGE_SPEED = 1.5f // screen pixels per millisecond
 
 private val DOUBLE_TAP_SLOP = 40.dp
 private val MARK_RADIUS = 14.dp
@@ -384,12 +427,15 @@ private fun perform(
 
 private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.mouseInput(
     desktop: DesktopController,
+    /** Where the mouse is over the view, or null once it leaves. */
+    onMouse: (Offset?) -> Unit,
     geometry: () -> ViewGeometry,
 ) = awaitPointerEventScope {
     var wheel = 0f
     while (true) {
         val event = awaitPointerEvent()
         val change = event.changes.firstOrNull { it.type == PointerType.Mouse } ?: continue
+        onMouse(if (event.type == PointerEventType.Exit) null else change.position)
         val d = geometry().toDesktop(change.position)
         when (event.type) {
             PointerEventType.Scroll -> {
