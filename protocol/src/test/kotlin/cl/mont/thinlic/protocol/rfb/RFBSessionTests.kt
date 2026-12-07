@@ -140,6 +140,29 @@ class RFBSessionTests {
         }
     }
 
+    /** A 9x2 pointer: past one mask byte per row, so the row padding counts. */
+    @Test
+    fun testReadsThePointerShapeWithItsMask() {
+        runSuspend {
+            val pixels = repeated(18, px(255, 0, 0))
+            // Row 0: only the first and the ninth pixel shown; row 1: all but the last.
+            val mask = bytes(0b1000_0000, 0b1000_0000, 0b1111_1111, 0b0000_0000)
+            val stream = ScriptedStream(update(rectHeader(3, 1, 9, 2, Encoding.CURSOR) + pixels + mask))
+            val session = RFBSession.start(stream, serverInit(32, 16), encodings = RFBSession.ENCODINGS + Encoding.CURSOR.value)
+
+            val event = session.next(stream) as RFBServerEvent.Updated
+            val cursor = event.cursor!!
+            assertEquals(listOf(9, 2, 3, 1), listOf(cursor.width, cursor.height, cursor.hotX, cursor.hotY))
+            val red = Pixel.argb(red = 255, green = 0, blue = 0)
+            assertEquals(red, cursor.pixels[0])
+            assertEquals(0, cursor.pixels[1])
+            assertEquals(red, cursor.pixels[8])
+            assertEquals(red, cursor.pixels[9 + 7])
+            assertEquals(0, cursor.pixels[9 + 8])
+            assertEquals(emptyList<FramebufferRect>(), event.rects)
+        }
+    }
+
     @Test
     fun testRefusesAnEncodingItDidNotOffer() {
         val (session, stream) = runSuspend { start(update(rectHeader(0, 0, 1, 1, Encoding.TIGHT))) }

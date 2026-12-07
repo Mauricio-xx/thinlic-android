@@ -4,6 +4,41 @@ import cl.mont.thinlic.protocol.wire.ByteReader
 import cl.mont.thinlic.protocol.wire.WireException
 import java.util.concurrent.atomic.AtomicReference
 
+/**
+ * The remote pointer's shape, for the client to draw itself (the Cursor
+ * pseudo-encoding), so it moves with the local mouse or finger instead of a
+ * network round trip later.
+ *
+ * @property pixels ARGB, row by row; transparent where the server's mask is
+ *   clear. Empty when the pointer is hidden.
+ * @property hotX where in the image the pointer points.
+ */
+class RemoteCursor(val width: Int, val height: Int, val hotX: Int, val hotY: Int, val pixels: IntArray) {
+    companion object {
+        /** Larger than any real pointer; guards the read against a hostile size. */
+        const val MAX_SIDE = 256
+
+        /** Decodes the pixels and the 1-bit-per-pixel mask that follows them. */
+        fun decode(width: Int, height: Int, hotX: Int, hotY: Int, data: ByteArray, converter: PixelConverter): RemoteCursor {
+            val bpp = converter.bytesPerPixel
+            val maskStart = width * height * bpp
+            val maskRow = (width + 7) / 8
+            val pixels = IntArray(width * height) { i ->
+                val x = i % width
+                val y = i / width
+                val bit = (data[maskStart + y * maskRow + x / 8].toInt() shr (7 - x % 8)) and 1
+                if (bit == 0) 0 else converter.read(data, i * bpp) or OPAQUE
+            }
+            return RemoteCursor(width, height, hotX, hotY, pixels)
+        }
+
+        fun byteCount(width: Int, height: Int, bytesPerPixel: Int) =
+            width * height * bytesPerPixel + (width + 7) / 8 * height
+
+        private const val OPAQUE = 0xFF shl 24
+    }
+}
+
 /** Something the server said, after the session has applied it. */
 sealed class RFBServerEvent {
     /**
@@ -14,7 +49,12 @@ sealed class RFBServerEvent {
      *   message-type byte and headers included. Summed over time, this is the
      *   bandwidth the current settings cost.
      */
-    data class Updated(val rects: List<FramebufferRect>, val wireBytes: Int) : RFBServerEvent()
+    data class Updated(
+        val rects: List<FramebufferRect>,
+        val wireBytes: Int,
+        /** The pointer's new shape, when this update changed it. */
+        val cursor: RemoteCursor? = null,
+    ) : RFBServerEvent()
 
     /**
      * The remote desktop changed size; the framebuffer was resized and its
@@ -196,6 +236,7 @@ class RFBSession private constructor(
         val changed = ArrayList<FramebufferRect>()
         var resizedTo: Pair<Int, Int>? = null
         var refused: Int? = null
+        var cursor: RemoteCursor? = null
         repeat(count) {
             val rectHeader = ByteReader(stream.read(12))
             val rect = FramebufferRect.read(rectHeader)
@@ -243,6 +284,16 @@ class RFBSession private constructor(
                     }
                     return@repeat
                 }
+                Encoding.CURSOR.value -> {
+                    // A pseudo-rectangle: the position is the hotspot, the
+                    // size the image's.
+                    if (rect.width > RemoteCursor.MAX_SIDE || rect.height > RemoteCursor.MAX_SIDE) {
+                        throw WireException.Malformed("cursor of ${rect.width}x${rect.height} is too large")
+                    }
+                    val data = stream.read(RemoteCursor.byteCount(rect.width, rect.height, converter.bytesPerPixel))
+                    cursor = RemoteCursor.decode(rect.width, rect.height, rect.x, rect.y, data, converter)
+                    return@repeat
+                }
                 Encoding.DESKTOP_SIZE.value -> {
                     // A pseudo-rectangle: its size is the new desktop size and it
                     // carries no pixels.
@@ -258,7 +309,7 @@ class RFBSession private constructor(
 
         resizedTo?.let { (width, height) -> return RFBServerEvent.Resized(width, height) }
         refused?.let { if (changed.isEmpty()) return RFBServerEvent.ResizeRefused(it) }
-        return RFBServerEvent.Updated(changed, stream.count)
+        return RFBServerEvent.Updated(changed, stream.count, cursor)
     }
 
     private fun requireInside(rect: FramebufferRect) {
