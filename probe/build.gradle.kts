@@ -13,5 +13,5 @@ dependencies {
 }
 
 application {
-    mainClass.set("cl.mont.thinlic.probe.MainKt")
+    mainClass.set("org.thinlic.probe.MainKt")
 }

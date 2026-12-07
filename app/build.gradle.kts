@@ -4,13 +4,13 @@ plugins {
 }
 
 android {
-    namespace = "cl.mont.thinlic"
+    namespace = "org.thinlic"
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
     }
 
     defaultConfig {
-        applicationId = "cl.mont.thinlic"
+        applicationId = "org.thinlic.android"
         minSdk = 31
         targetSdk = 37
         versionCode = 1

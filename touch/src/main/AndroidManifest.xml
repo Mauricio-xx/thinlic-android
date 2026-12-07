@@ -3,5 +3,5 @@
     <application android:label="Touch" android:hasCode="true" />
     <instrumentation
         android:name=".Touch"
-        android:targetPackage="cl.mont.thinlic.touch" />
+        android:targetPackage="org.thinlic.touch" />
 </manifest>
