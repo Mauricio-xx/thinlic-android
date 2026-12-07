@@ -19,7 +19,9 @@ class Touch : Instrumentation() {
         val result = Bundle()
         try {
             val hover = args.getString("hover")
-            if (hover != null) hover(hover.split(',').map(String::toFloat))
+            val wheel = args.getString("wheel")
+            if (wheel != null) wheel(wheel.split(',').map(String::toFloat))
+            else if (hover != null) hover(hover.split(',').map(String::toFloat))
             else play(parse(args.getString("g")!!), args.getString("ms")?.toLong() ?: 400L)
             result.putString("result", "ok")
         } catch (e: Exception) {
@@ -34,6 +36,22 @@ class Touch : Instrumentation() {
         val coords = arrayOf(MotionEvent.PointerCoords().apply { x = p[0]; y = p[1] })
         val now = SystemClock.uptimeMillis()
         val e = MotionEvent.obtain(now, now, MotionEvent.ACTION_HOVER_MOVE, 1, props, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0)
+        uiAutomation.injectInputEvent(e, true)
+        e.recycle()
+    }
+
+    /** A mouse wheel turn at x,y: h,v notches, Android's signs (v > 0 is up, h > 0 right). */
+    private fun wheel(p: List<Float>) {
+        val props = arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_MOUSE })
+        val coords = arrayOf(
+            MotionEvent.PointerCoords().apply {
+                x = p[0]; y = p[1]
+                setAxisValue(MotionEvent.AXIS_HSCROLL, p[2])
+                setAxisValue(MotionEvent.AXIS_VSCROLL, p[3])
+            },
+        )
+        val now = SystemClock.uptimeMillis()
+        val e = MotionEvent.obtain(now, now, MotionEvent.ACTION_SCROLL, 1, props, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0)
         uiAutomation.injectInputEvent(e, true)
         e.recycle()
     }
